@@ -183,13 +183,47 @@ def draw_hud(surface, player, wanted_level):
     pygame.draw.rect(surface, (200, 200, 200), (xp_x, xp_y, XP_BAR_WIDTH, XP_BAR_HEIGHT), 1)
 
 
-def main():
-    pygame.init()
-    pygame.display.set_caption("Pixel City")
+def show_game_over(window, clock, player):
+    surface = pygame.Surface((RENDER_WIDTH, RENDER_HEIGHT))
+    title_font = pygame.font.Font(None, 36)
+    body_font = pygame.font.Font(None, 20)
+    small_font = pygame.font.Font(None, 16)
 
-    window         = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return False
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_RETURN, pygame.K_r, pygame.K_SPACE):
+                    return True
+                if event.key in (pygame.K_ESCAPE, pygame.K_q):
+                    return False
+
+        surface.fill((12, 14, 24))
+        panel = pygame.Rect(35, 42, RENDER_WIDTH - 70, RENDER_HEIGHT - 84)
+        pygame.draw.rect(surface, (34, 38, 54), panel)
+        pygame.draw.rect(surface, (190, 55, 55), panel, 2)
+
+        title = title_font.render("GAME OVER", True, (245, 90, 80))
+        stats = body_font.render(
+            f"Money: ${player.money}   XP: {player.xp}", True, (230, 230, 230)
+        )
+        restart = small_font.render("ENTER / R  -  Restart", True, (120, 230, 150))
+        quit_text = small_font.render("ESC / Q  -  Quit", True, (190, 195, 210))
+
+        surface.blit(title, title.get_rect(center=(RENDER_WIDTH // 2, 78)))
+        surface.blit(stats, stats.get_rect(center=(RENDER_WIDTH // 2, 116)))
+        surface.blit(restart, restart.get_rect(center=(RENDER_WIDTH // 2, 151)))
+        surface.blit(quit_text, quit_text.get_rect(center=(RENDER_WIDTH // 2, 174)))
+
+        scaled = pygame.transform.scale(surface, (WINDOW_WIDTH, WINDOW_HEIGHT))
+        window.blit(scaled, (0, 0))
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
+def run_game(window, clock):
     render_surface = pygame.Surface((RENDER_WIDTH, RENDER_HEIGHT))
-    clock          = pygame.time.Clock()
 
     world = World()
     rng   = random.Random(123)
@@ -316,7 +350,7 @@ def main():
 
         # Check player death
         if not player.alive:
-            running = False  # for now — later we can show a death screen
+            running = False
 
         cam_x, cam_y = compute_camera(player, world)
 
@@ -353,6 +387,20 @@ def main():
         scaled = pygame.transform.scale(render_surface, (WINDOW_WIDTH, WINDOW_HEIGHT))
         window.blit(scaled, (0, 0))
         pygame.display.flip()
+
+    if not player.alive:
+        return show_game_over(window, clock, player)
+    return False
+
+
+def main():
+    pygame.init()
+    pygame.display.set_caption("Pixel City")
+    window = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
+    clock = pygame.time.Clock()
+
+    while run_game(window, clock):
+        pass
 
     pygame.quit()
 
