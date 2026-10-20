@@ -4,9 +4,11 @@ player.py
 Player: movement, sword attack, gun + bullets, health tracking.
 """
 
+from math import hypot
+
 import pygame
 from settings import (
-    TILE_SIZE, PLAYER_SPEED,
+    TILE_SIZE, PLAYER_SPEED, FPS,
     ATTACK_DURATION, ATTACK_COOLDOWN, ATTACK_REACH_MELEE,
     PLAYER_MAX_HP, XP_TO_LEVEL, JOB_COOLDOWN, ILLEGAL_JOB_COOLDOWN,
 )
@@ -87,6 +89,11 @@ class Player:
         if keys[pygame.K_DOWN]  or keys[pygame.K_s]: dy += PLAYER_SPEED
 
         moving = dx != 0 or dy != 0
+        if moving:
+            distance = hypot(dx, dy)
+            scale = PLAYER_SPEED * FPS * dt / distance
+            dx *= scale
+            dy *= scale
 
         # Update facing
         if dx < 0:   self.facing = "left";  self.facing_left = True
