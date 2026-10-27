@@ -5,7 +5,10 @@ NPC: wander, flee when hit, chase + attack when wanted level is high enough.
 """
 
 import pygame
-from settings import TILE_SIZE, NPC_SPEED, NPC_FLEE_SPEED, RED_FLASH, NPC_CONTACT_DAMAGE, COP_CONTACT_DAMAGE_CD
+from settings import (
+    TILE_SIZE, NPC_SPEED, NPC_FLEE_SPEED, RED_FLASH, NPC_CONTACT_DAMAGE,
+    COP_CONTACT_DAMAGE_CD,
+)
 
 DIRECTIONS = [(0,0),(1,0),(-1,0),(0,1),(0,-1)]
 
@@ -15,7 +18,7 @@ CHASE_RANGE       = 80     # pixels — how close before an aggressive NPC chase
 CONTACT_DAMAGE_CD = 0.5    # seconds between contact-damage ticks
 
 class NPC:
-    def __init__(self, x, y, sprite_path, rng, role = "civilian"):
+    def __init__(self, x, y, sprite_path, rng, role="civilian"):
         self.x   = float(x)
         self.y   = float(y)
         self.rng = rng
@@ -90,17 +93,17 @@ class NPC:
         my_cy  = self.y + TILE_SIZE / 2
         dist = ((my_cx - px)**2 + (my_cy - py)**2) ** 0.5
 
-        agressive = self.is_cop or (wanted_level >= CHASE_WANTED and dist < CHASE_RANGE)
+        aggressive = self.is_cop or (wanted_level >= CHASE_WANTED and dist < CHASE_RANGE)
 
         if self.flee_timer > 0 and not self.is_cop:
             dx, dy = self._away_from(player_rect)
             speed = NPC_FLEE_SPEED
-        elif agressive:
+        elif aggressive:
             dx = 1 if px > my_cx else (-1 if px < my_cx else 0)
             dy = 1 if py > my_cy else (-1 if py < my_cy else 0)
             if abs(px - my_cx) >= abs(py - my_cy):
                 dy = 0
-            else: 
+            else:
                 dx = 0
             speed = NPC_FLEE_SPEED  # chase at flee speed — feels threatening
         else:
@@ -121,22 +124,29 @@ class NPC:
             self.facing_left = False
 
         if dx != 0:
+            r = pygame.Rect(int(self.x + dx * speed), int(self.y), self.width, self.height)
+            if not world.rect_collides(r):
+                self.x += dx * speed
+            elif not self.is_cop and self.flee_timer <= 0:
+                self._pick_direction()
+
+        if dy != 0:
             r = pygame.Rect(int(self.x), int(self.y + dy * speed), self.width, self.height)
             if not world.rect_collides(r):
                 self.y += dy * speed
-            elif not self.is_cop:
+            elif not self.is_cop and self.flee_timer <= 0:
                 self._pick_direction()
 
-        if (agressive
+        if (aggressive
                 and self.contact_dmg_timer <= 0
-                and self.get_rect(). colliderect(player_rect)):
+                and self.get_rect().colliderect(player_rect)):
             self.contact_dmg_timer = COP_CONTACT_DAMAGE_CD if self.is_cop else CONTACT_DAMAGE_CD
             self._wants_to_damage_player = True
         else:
             self._wants_to_damage_player = False
         self._update_animation(dt, moving)
 
-                
+
     def _away_from(self, player_rect):
         dx = self.x - player_rect.x
         dy = self.y - player_rect.y

@@ -30,6 +30,8 @@ no copyright issues).
 - 2 : equip gun
 - SPACE: sword swing
 - F :shoot (gun)
+- ENTER or R: restart after game over
+- Q or ESC: quit from the game-over screen
 ## WILL BE CHANGED TO THE MOUSE CONTROLLS AFTER THE GAME IS FINISHED
 - LEFT-CLICK: shoot
 - RIGHT-CLICK: stab
