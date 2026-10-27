@@ -30,13 +30,13 @@ class NPC:
             "stand": sheet.subsurface(pygame.Rect(0, 0, TILE_SIZE, TILE_SIZE)),
             "walk":  sheet.subsurface(pygame.Rect(0, TILE_SIZE, TILE_SIZE, TILE_SIZE)),
         }
-        self.facing_left   = False
-        self.anim_timer    = 0.0
-        self.anim_speed    = 0.18
+        self.facing_left = False
+        self.anim_timer = 0.0
+        self.anim_speed = 0.20
         self.current_frame = "stand"
 
         # Health
-        self.hp    = NPC_MAX_HP
+        self.hp = NPC_MAX_HP
         self.alive = True
 
         # Wander state
@@ -47,7 +47,7 @@ class NPC:
         self._pick_direction()
 
         # Reaction timers
-        self.flee_timer       = 0.0
+        self.flee_timer  = 0.1
         self.hit_flash_timer  = 0.0
         self.contact_dmg_timer = 0.0   # cooldown so contact damage isn't instant per-frame
         self._wants_to_damage_player = False
@@ -160,11 +160,11 @@ class NPC:
     def _update_animation(self, dt, moving):
         if not moving:
             self.current_frame = "stand"
-            self.anim_timer    = 0.0
+            self.anim_timer = 0.0
             return
         self.anim_timer += dt
         if self.anim_timer >= self.anim_speed:
-            self.anim_timer    = 0.0
+            self.anim_timer = 0.0
             self.current_frame = "walk" if self.current_frame == "stand" else "stand"
 
     def draw(self, surface, camera_x, camera_y):
