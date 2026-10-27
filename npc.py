@@ -12,10 +12,10 @@ from settings import (
 
 DIRECTIONS = [(0,0),(1,0),(-1,0),(0,1),(0,-1)]
 
-NPC_MAX_HP        = 60
-CHASE_WANTED      = 2      # wanted stars needed before NPCs chase you
-CHASE_RANGE       = 80     # pixels — how close before an aggressive NPC chases
-CONTACT_DAMAGE_CD = 0.5    # seconds between contact-damage ticks
+NPC_MAX_HP  = 70
+CHASE_WANTED = 2      # wanted stars needed before NPCs chase you
+CHASE_RANGE = 80     # pixels — how close before an aggressive NPC chases
+CONTACT_DAMAGE_CD = 0.6    # seconds between contact-damage ticks
 
 class NPC:
     def __init__(self, x, y, sprite_path, rng, role="civilian"):
