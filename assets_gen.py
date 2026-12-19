@@ -213,7 +213,7 @@ def make_cop_sheet():
         #cap
         for x in range(4, 12):
             for y in range(0, 2):
-                img.output((x, y), cap)
+                img.putpixel((x, y), cap)
 
         #Brim
         for x in range(3, 13):

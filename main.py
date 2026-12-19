@@ -25,7 +25,7 @@ import pygame
 
 from settings import (
     RENDER_WIDTH, RENDER_HEIGHT, WINDOW_WIDTH, WINDOW_HEIGHT,
-    FPS, BLACK, TILE_SIZE, NPC_COUNT,
+    FPS, MAX_DT, BLACK, TILE_SIZE, NPC_COUNT,
     PLAYER_MAX_HP, WANTED_MAX, WANTED_DECAY_TIME,
     NPC_CONTACT_DAMAGE, BULLET_DAMAGE,
     MONEY_SPAWN_CHANCE_PER_SECOND, MONEY_PICKUP_SIZE, MONEY_VALUE,
@@ -177,6 +177,8 @@ def draw_hud(surface, player, wanted_level):
 
     xp_x = RENDER_WIDTH - XP_BAR_WIDTH - pad
     xp_y = my + money_text.get_height() + 4
+    level_text = font.render(f"LV {player.level}", True, (230, 230, 230))
+    surface.blit(level_text, (xp_x, my))
     xp_pct = min(1.0, player.xp / player.xp_to_next_level)
     pygame.draw.rect(surface, (40, 40, 40), (xp_x, xp_y, XP_BAR_WIDTH, XP_BAR_HEIGHT))
     pygame.draw.rect(surface, XP_BAR_COLOR, (xp_x, xp_y, int(XP_BAR_WIDTH * xp_pct), XP_BAR_HEIGHT))
@@ -206,7 +208,7 @@ def show_game_over(window, clock, player):
 
         title = title_font.render("GAME OVER", True, (245, 90, 80))
         stats = body_font.render(
-            f"Money: ${player.money}   XP: {player.xp}", True, (230, 230, 230)
+            f"Money: ${player.money}   Level: {player.level}   XP: {player.xp}", True, (230, 230, 230)
         )
         restart = small_font.render("ENTER / R  -  Restart", True, (120, 230, 150))
         quit_text = small_font.render("ESC / Q  -  Quit", True, (190, 195, 210))
@@ -247,7 +249,8 @@ def run_game(window, clock):
 
     running = True
     while running:
-        dt = clock.tick(FPS) / 1000.0
+        # Cap dt so a lag spike can't move the player through a wall
+        dt = min(clock.tick(FPS) / 1000.0, MAX_DT)
 
         # ── Events ────────────────────────────────────────────────────────────
         for event in pygame.event.get():
@@ -283,9 +286,11 @@ def run_game(window, clock):
         # Sword hits
         if player.is_attacking:
             attack_rect = player.get_attack_rect()
-            for npc in npcs:
-                if npc.alive and npc.flee_timer <= 0:
+            for npc in list(npcs):   # a copy, because hits add cops to npcs
+                # Each swing can hit the same NPC only once
+                if npc.alive and npc not in player.hit_this_swing:
                     if attack_rect.colliderect(npc.get_rect()):
+                        player.hit_this_swing.append(npc)
                         npc.take_hit(34)
                         # Each sword hit adds to the chaos meter
                         wanted_level       = min(WANTED_MAX, wanted_level + 1)

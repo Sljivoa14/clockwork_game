@@ -53,6 +53,7 @@ class Player:
         # Sword timers
         self.attack_timer          = 0.0
         self.attack_cooldown_timer = 0.0
+        self.hit_this_swing = []   # NPCs already hit by the current swing
 
         # Gun timers + bullet list
         self.gun_cooldown_timer = 0.0
@@ -60,6 +61,7 @@ class Player:
 
         self.money  = 0
         self.xp = 0
+        self.level = 1
         self.xp_to_next_level = XP_TO_LEVEL        
         self.job_cooldown_timer = 0.0    # ── Properties ────────────────────────────────────────────────────────────
 
@@ -135,6 +137,7 @@ class Player:
         if self.attack_cooldown_timer <= 0:
             self.attack_timer          = ATTACK_DURATION
             self.attack_cooldown_timer = ATTACK_COOLDOWN
+            self.hit_this_swing = []   # new swing: everyone can be hit again
             return True
         return False
 
@@ -159,7 +162,11 @@ class Player:
         self.money += amount
 
     def earn_xp(self, amount):
-        self.xp = min(self.xp_to_next_level, self.xp + amount)
+        self.xp += amount
+        # Level up, and carry the leftover XP into the next level
+        while self.xp >= self.xp_to_next_level:
+            self.xp -= self.xp_to_next_level
+            self.level += 1
 
     def get_attack_rect(self):
         rect = self.get_rect()

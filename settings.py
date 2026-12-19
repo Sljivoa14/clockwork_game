@@ -32,6 +32,7 @@ BLOCK_SIZE = 12
 
 # --- Misc ---
 FPS = 60
+MAX_DT = 0.05        # longest time step (seconds) one frame may simulate
 PLAYER_SPEED = 1.5   # pixels per frame, at native (16px) resolution
 
 #---NPC----
@@ -59,7 +60,7 @@ WANTED_MAX = 5
 WANTED_DECAY_TIME = 8.2
 
 #GUN
-BULLET_SPEED = 2
+BULLET_SPEED = 6         # must be faster than NPC_FLEE_SPEED, or bullets never catch them
 BULLET_DAMAGE= 40
 BULLET_MAX_RANGE = 220  
 

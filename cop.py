@@ -22,6 +22,42 @@ class Cop(NPC):
         self.chase_range = COP_CHASE_RANGE
         self.contact_damage_cd  = COP_CONTACT_DAMAGE_CD
 
+    def _chase_step(self, world, player_rect):
+        """Return (dx, dy) in pixels: this frame's step toward the player."""
+        my_cx = self.x + TILE_SIZE / 2
+        my_cy = self.y + TILE_SIZE / 2
+        tx, ty = int(my_cx // TILE_SIZE), int(my_cy // TILE_SIZE)
+        player_tile = (player_rect.centerx // TILE_SIZE, player_rect.centery // TILE_SIZE)
+
+        gap_x = player_rect.centerx - my_cx
+        gap_y = player_rect.centery - my_cy
+        horizontal_first = abs(gap_x) >= abs(gap_y)
+
+        distances = world.distances_to(*player_tile)
+        if (tx, ty) != player_tile and (tx, ty) in distances:
+            # Follow the path: pick a neighbour tile that is one step closer
+            sideways = [(1, 0), (-1, 0)]
+            updown = [(0, 1), (0, -1)]
+            # Compare whole tiles, not pixels, so the choice stays the same until
+            # the cop enters a new tile (otherwise it wobbles back and forth)
+            wide = abs(player_tile[0] - tx) >= abs(player_tile[1] - ty)
+            options = sideways + updown if wide else updown + sideways
+            for step_x, step_y in options:
+                if distances.get((tx + step_x, ty + step_y), 99999) < distances[(tx, ty)]:
+                    break
+            gap_x = (tx + step_x) * TILE_SIZE - self.x
+            gap_y = (ty + step_y) * TILE_SIZE - self.y
+            # Line up with the tile first, so we don't catch on corners
+            if step_x != 0:
+                horizontal_first = gap_y == 0
+            else:
+                horizontal_first = gap_x != 0
+
+        # Move along one axis, without overshooting the goal
+        if horizontal_first:
+            return max(-self.speed, min(self.speed, gap_x)), 0
+        return 0, max(-self.speed, min(self.speed, gap_y))
+
     def update(self, dt, world, player_rect, wanted_level):
         if not self.alive:
             return
@@ -37,20 +73,13 @@ class Cop(NPC):
         chasing = wanted_level > 0 or dist < self.chase_range
 
         if chasing:
-            dx = 1 if px > my_cx else (-1 if px < my_cx else 0)
-            dy = 1 if py > my_cy else (-1 if py < my_cy else 0)
-            if abs(px - my_cx) >= abs(py - my_cy):
-                dy = 0
-            else:
-                dx = 0
-            speed = self.speed
+            dx, dy = self._chase_step(world, player_rect)
         else:
             self.move_timer  -= dt
             if self.move_timer <= 0:
                 self._pick_direction()
-            dx, dy = self.direction
-            speed = self.speed * 0.5
-
+            dx = self.direction[0] * self.speed * 0.5
+            dy = self.direction[1] * self.speed * 0.5
 
         moving = (dx, dy) != (0, 0)
         if dx < 0:
@@ -61,14 +90,14 @@ class Cop(NPC):
         if dx != 0:
             r = pygame.Rect(int(self.x + dx), int(self.y), self.width, self.height)
             if not world.rect_collides(r): 
-                self.x += dx * speed
+                self.x += dx
             else:
                 self._pick_direction()
 
         if dy != 0:
-            r = pygame.Rect(int(self.x), int(self.y + dy * speed), self.width, self.height)
+            r = pygame.Rect(int(self.x), int(self.y + dy), self.width, self.height)
             if not world.rect_collides(r):
-                self.y += dy * speed
+                self.y += dy
             else:
                 self._pick_direction()
 

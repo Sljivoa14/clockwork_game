@@ -19,6 +19,8 @@ Tile IDs:
 """
 
 import random
+from collections import deque
+
 import pygame
 from settings import (
     TILE_SIZE, WORLD_WIDTH, WORLD_HEIGHT,
@@ -162,6 +164,23 @@ class World:
         self.height   = WORLD_HEIGHT
         self._load_tiles()
 
+        # For every walkable tile: the walkable tiles right next to it.
+        # Worked out once here, so the path search stays fast during play.
+        self._neighbours = {}
+        for y in range(self.height):
+            for x in range(self.width):
+                if self.map_data[y][x] not in SOLID_TILES:
+                    self._neighbours[(x, y)] = [
+                        (nx, ny)
+                        for nx, ny in ((x+1, y), (x-1, y), (x, y+1), (x, y-1))
+                        if 0 <= nx < self.width and 0 <= ny < self.height
+                        and self.map_data[ny][nx] not in SOLID_TILES
+                    ]
+
+        # Saved result of distances_to(), so it's only redone when needed
+        self._dist_target = None
+        self._dist_map = {}
+
     def _load_tiles(self):
         def load(path):
             return pygame.image.load(path).convert_alpha()
@@ -205,6 +224,30 @@ class World:
             (rect.right-1, rect.bottom-1),
         ]
         return any(self.is_solid_pixel(cx, cy) for cx, cy in corners)
+
+    def distances_to(self, tile_x, tile_y):
+        """
+        Return {(x, y): steps} for every tile that can reach the target tile.
+
+        This is a "breadth-first search": start at the target and spread out
+        one tile at a time, like water, never entering solid tiles. A cop then
+        just steps to whichever neighbour tile has the smaller number.
+        All cops share the result until the player enters a new tile.
+        """
+        target = (tile_x, tile_y)
+        if target != self._dist_target:
+            dist = {target: 0}
+            queue = deque([target])
+            while queue:
+                tile = queue.popleft()
+                steps = dist[tile] + 1
+                for nxt in self._neighbours.get(tile, ()):
+                    if nxt not in dist:
+                        dist[nxt] = steps
+                        queue.append(nxt)
+            self._dist_target = target
+            self._dist_map = dist
+        return self._dist_map
 
     def pixel_width(self):  return self.width  * TILE_SIZE
     def pixel_height(self): return self.height * TILE_SIZE
