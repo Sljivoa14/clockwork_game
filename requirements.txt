@@ -1,1 +1,2 @@
-pygame-ce==2.5.7
+pygame==2.6.1
+Pillow==10.1.0
