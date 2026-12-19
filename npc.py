@@ -7,7 +7,7 @@ NPC: wander, flee when hit, chase + attack when wanted level is high enough.
 import pygame
 from settings import (
     TILE_SIZE, NPC_SPEED, NPC_FLEE_SPEED, RED_FLASH, NPC_CONTACT_DAMAGE,
-    COP_CONTACT_DAMAGE_CD,
+    COP_CONTACT_DAMAGE_CD, FPS,
 )
 
 DIRECTIONS = [(0,0),(1,0),(-1,0),(0,1),(0,-1)]
@@ -60,7 +60,7 @@ class NPC:
     def get_rect(self):
         return pygame.Rect(int(self.x), int(self.y), self.width, self.height)
 
-    def take_hit(self, damage=34):
+    def take_hit(self, damage):
         self.hp -= damage
         self.hit_flash_timer = 0.15
         if self.hp <= 0:
@@ -116,6 +116,9 @@ class NPC:
                     self._pick_direction()
                 dx, dy = self.direction
             speed = NPC_SPEED
+
+        # Same speed per second at any frame rate (this is 1.0 at 60 FPS)
+        speed *= FPS * dt
 
         moving = (dx, dy) != (0,0)
         if dx < 0:

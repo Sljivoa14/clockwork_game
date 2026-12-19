@@ -45,6 +45,7 @@ ATTACK_DURATION= 0.3
 ATTACK_REACH_MELEE = 5
 ATTACK_REACH_GUN = 30
 ATTACK_COOLDOWN = 0.25
+SWORD_DAMAGE = 35    # NPCs have 70 HP, so two hits kill
 
 
 # --- Colors (used for things we don't load as images, e.g. background) ---
@@ -85,6 +86,7 @@ JOB_COOLDOWN = 50.5
 ILLEGAL_JOB_COOLDOWN = 10.5
 
 COP_SPEED = 1.4
-COP_CHASE_RANGE = 200
+COP_LEAVE_DISTANCE = 220   # with 0 stars, cops this far away (off screen) disappear
+COP_SPAWN_MAX_STEPS = 30   # new cops start at most this many tiles' walk from you
 COP_CONTACT_DAMAGE_CD = 0.35
 COP_SPAWN_ON_CRIME = 1

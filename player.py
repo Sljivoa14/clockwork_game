@@ -127,7 +127,7 @@ class Player:
 
         # Update bullets
         for b in self.bullets:
-            b.update(world)
+            b.update(dt, world)
         self.bullets = [b for b in self.bullets if b.alive]
 
     def try_attack(self):

@@ -31,7 +31,8 @@ from settings import (
     MONEY_SPAWN_CHANCE_PER_SECOND, MONEY_PICKUP_SIZE, MONEY_VALUE,
     MONEY_COLOR, XP_BAR_WIDTH, XP_BAR_HEIGHT, XP_BAR_COLOR,
     XP_PER_KILL, XP_PER_PICKUP, XP_TO_LEVEL,
-    COP_SPEED, COP_SPAWN_ON_CRIME, COP_CHASE_RANGE,
+    COP_SPEED, COP_SPAWN_ON_CRIME, COP_LEAVE_DISTANCE,
+    COP_SPAWN_MAX_STEPS, SWORD_DAMAGE,
 )
 
 from world import (
@@ -81,8 +82,23 @@ def spawn_npcs(world, rng):
         npcs.append(NPC(tx * TILE_SIZE, ty * TILE_SIZE, sprite, rng))
     return npcs
 
-def spawn_cop(world, rng):
-    tx, ty = find_open_tile(world.map_data, rng)
+def spawn_cop(world, rng, player):
+    """Spawn a cop close to the player, but just outside the screen."""
+    cam_x, cam_y = compute_camera(player, world)
+    screen = pygame.Rect(int(cam_x), int(cam_y), RENDER_WIDTH, RENDER_HEIGHT)
+    screen.inflate_ip(TILE_SIZE, TILE_SIZE)
+
+    center_x, center_y = player.get_rect().center
+    distances = world.distances_to(center_x // TILE_SIZE, center_y // TILE_SIZE)
+    spots = [
+        (x, y) for (x, y), steps in distances.items()
+        if steps <= COP_SPAWN_MAX_STEPS
+        and not screen.colliderect((x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE))
+    ]
+    if spots:
+        tx, ty = rng.choice(spots)
+    else:
+        tx, ty = find_open_tile(world.map_data, rng)
     return Cop(tx * TILE_SIZE, ty * TILE_SIZE, COP_SPRITE, rng)
 
 def spawn_money_random(world, rng): # we have a 1% chance to find money randomly on the floor
@@ -241,8 +257,18 @@ def run_game(window, clock):
     job_message_timer = 0.0
 
     def spawn_cops_4_crime():
-        for _ in range(COP_SPAWN_ON_CRIME):
-            npcs.append(spawn_cop(world, rng))
+        # At most one living cop per wanted star
+        cops = sum(1 for n in npcs if n.is_cop and n.alive)
+        for _ in range(min(COP_SPAWN_ON_CRIME, wanted_level - cops)):
+            npcs.append(spawn_cop(world, rng, player))
+
+    def cop_is_leaving(npc):
+        """True for cops that are off screen once the player is forgiven."""
+        if not npc.is_cop or wanted_level > 0:
+            return False
+        dx, dy = npc.x - player.x, npc.y - player.y
+        return dx * dx + dy * dy > COP_LEAVE_DISTANCE ** 2
+
     # Wanted system state
     wanted_level       = 0          # 0-5 stars
     wanted_decay_timer = 0.0        # counts up; resets when player hits someone
@@ -272,6 +298,7 @@ def run_game(window, clock):
                             if job["type"] == "illegal":
                                 wanted_level = min(WANTED_MAX, wanted_level + job["wanted"])
                                 wanted_decay_timer = 0.0
+                                spawn_cops_4_crime()
                             job_message = f"{job['name']} earned ${job['pay']}"
                         else:
                             job_message = "Wait before working again"
@@ -291,12 +318,13 @@ def run_game(window, clock):
                 if npc.alive and npc not in player.hit_this_swing:
                     if attack_rect.colliderect(npc.get_rect()):
                         player.hit_this_swing.append(npc)
-                        npc.take_hit(34)
+                        npc.take_hit(SWORD_DAMAGE)
                         # Each sword hit adds to the chaos meter
                         wanted_level       = min(WANTED_MAX, wanted_level + 1)
                         wanted_decay_timer = 0.0   # reset decay clock
-                        # Reward XP and alert cops
-                        player.earn_xp(XP_PER_KILL)
+                        # XP only for a kill, but every hit alerts the cops
+                        if not npc.alive:
+                            player.earn_xp(XP_PER_KILL)
                         spawn_cops_4_crime()
 
         # Bullet hits
@@ -309,8 +337,9 @@ def run_game(window, clock):
                     bullet.alive = False
                     wanted_level       = min(WANTED_MAX, wanted_level + 1)
                     wanted_decay_timer = 0.0
-                    # Reward XP and alert cops
-                    player.earn_xp(XP_PER_KILL)
+                    # XP only for a kill, but every hit alerts the cops
+                    if not npc.alive:
+                        player.earn_xp(XP_PER_KILL)
                     spawn_cops_4_crime()
                     break
 
@@ -320,8 +349,8 @@ def run_game(window, clock):
             if npc._wants_to_damage_player:
                 player.take_damage(NPC_CONTACT_DAMAGE)
 
-        # Remove dead NPCs
-        npcs = [n for n in npcs if n.alive]
+        # Remove dead NPCs, and cops that have given up on you
+        npcs = [n for n in npcs if n.alive and not cop_is_leaving(n)]
 
         # Money spawn (random on roads/sidewalks) and pickup handling
         if rng.random() < MONEY_SPAWN_CHANCE_PER_SECOND * dt:

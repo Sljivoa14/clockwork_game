@@ -9,7 +9,7 @@ from npc import NPC
 from settings import (
     TILE_SIZE,
     COP_SPEED,
-    COP_CHASE_RANGE,
+    FPS,
     COP_CONTACT_DAMAGE_CD,
 
 )
@@ -19,10 +19,9 @@ class Cop(NPC):
         super().__init__(x, y, sprite_path, rng)
         self.is_cop = True
         self.speed = COP_SPEED
-        self.chase_range = COP_CHASE_RANGE
         self.contact_damage_cd  = COP_CONTACT_DAMAGE_CD
 
-    def _chase_step(self, world, player_rect):
+    def _chase_step(self, world, player_rect, max_step):
         """Return (dx, dy) in pixels: this frame's step toward the player."""
         my_cx = self.x + TILE_SIZE / 2
         my_cy = self.y + TILE_SIZE / 2
@@ -55,8 +54,8 @@ class Cop(NPC):
 
         # Move along one axis, without overshooting the goal
         if horizontal_first:
-            return max(-self.speed, min(self.speed, gap_x)), 0
-        return 0, max(-self.speed, min(self.speed, gap_y))
+            return max(-max_step, min(max_step, gap_x)), 0
+        return 0, max(-max_step, min(max_step, gap_y))
 
     def update(self, dt, world, player_rect, wanted_level):
         if not self.alive:
@@ -66,20 +65,21 @@ class Cop(NPC):
         if self.contact_dmg_timer > 0:
             self.contact_dmg_timer -= dt
 
-        px, py = player_rect.centerx, player_rect.centery
-        my_cx = self.x + TILE_SIZE / 2
-        my_cy = self.y + TILE_SIZE / 2
-        dist = ((my_cx - px)**2 + (my_cy - py)**2) ** 0.5 
-        chasing = wanted_level > 0 or dist < self.chase_range
+        chasing = wanted_level > 0    # no stars = forgiven
+        # Same speed per second at any frame rate (FPS * dt is 1.0 at 60 FPS)
+        max_step = self.speed * FPS * dt
 
         if chasing:
-            dx, dy = self._chase_step(world, player_rect)
+            dx, dy = self._chase_step(world, player_rect, max_step)
+        elif self.idle_timer > 0:
+            self.idle_timer -= dt     # standing still for a moment
+            dx, dy = 0, 0
         else:
             self.move_timer  -= dt
             if self.move_timer <= 0:
                 self._pick_direction()
-            dx = self.direction[0] * self.speed * 0.5
-            dy = self.direction[1] * self.speed * 0.5
+            dx = self.direction[0] * max_step * 0.5
+            dy = self.direction[1] * max_step * 0.5
 
         moving = (dx, dy) != (0, 0)
         if dx < 0:
@@ -109,7 +109,7 @@ class Cop(NPC):
 
         self._update_animation(dt, moving)
 
-    def take_hit(self, damage = 34):
+    def take_hit(self, damage):
         self.hp -= damage
         self.hit_flash_timer = 0.15
         if self.hp <= 0:

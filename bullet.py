@@ -6,7 +6,7 @@ Travels in a straight line until it hits an NPC or travels too far.
 """
 
 import pygame
-from settings import BULLET_SPEED, BULLET_MAX_RANGE
+from settings import BULLET_SPEED, BULLET_MAX_RANGE, FPS
 
 DIR_VECTORS = {
     "up": (0, -1),
@@ -19,26 +19,47 @@ class Bullet:
         self.x = float(x)
         self.y = float(y)
         self.dx, self.dy = DIR_VECTORS[facing]
+        self.prev_x = self.x    # where the bullet was last frame
+        self.prev_y = self.y
         self.distance_travelled = 0.0
+        self.stopped = False    # True once it reached a wall or its max range
         self.alive = True
 
         # Visual: a tiny 3x3 bright rectangle
         self.size = 1 #or 2
 
-    def update(self, world):
+    def update(self, dt, world):
         if not self.alive:
             return
-        self.x += self.dx * BULLET_SPEED
-        self.y += self.dy * BULLET_SPEED
-        self.distance_travelled += BULLET_SPEED
+        # A stopped bullet is removed one frame later, so its last bit of
+        # movement still gets checked against NPCs
+        if self.stopped:
+            self.alive = False
+            return
 
-        if self.distance_travelled >= BULLET_MAX_RANGE:
-            self.alive = False
-        elif world.is_solid_pixel(self.x, self.y):
-            self.alive = False
+        self.prev_x, self.prev_y = self.x, self.y
+        remaining = BULLET_SPEED * FPS * dt    # pixels to travel this frame
+
+        # Move in small steps so a slow frame can't skip over a wall
+        while remaining > 0 and not self.stopped:
+            step = min(remaining, 4)
+            remaining -= step
+            new_x = self.x + self.dx * step
+            new_y = self.y + self.dy * step
+            if world.is_solid_pixel(new_x, new_y):
+                self.stopped = True
+                break
+            self.x, self.y = new_x, new_y
+            self.distance_travelled += step
+            if self.distance_travelled >= BULLET_MAX_RANGE:
+                self.stopped = True
 
     def get_rect(self):
-        return pygame.Rect(int(self.x), int(self.y), self.size, self.size)
+        """The whole line covered this frame, so no NPC can be skipped."""
+        left, right = sorted((int(self.prev_x), int(self.x)))
+        top, bottom = sorted((int(self.prev_y), int(self.y)))
+        return pygame.Rect(left, top, right - left + self.size, bottom - top + self.size)
+
     def draw(self, surface, camera_x, camera_y):
         if not self.alive:
             return
