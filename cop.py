@@ -1,118 +1,57 @@
 """
-cop.py file
--
-COP NPC behavior. cop appears when we did crimes (hurt npcs, and more will be added).
+cop.py
+------
+Cops show up when you commit crimes. They follow the shortest path to you,
+even through doors, and go home once you have no stars left.
 """
 
-import pygame
-from npc import NPC
-from settings import (
-    TILE_SIZE,
-    COP_SPEED,
-    FPS,
-    COP_CONTACT_DAMAGE_CD,
+from npc import NPC, tile_center
+from settings import COP_SPEED, COP_CONTACT_DAMAGE_CD
 
-)
 
 class Cop(NPC):
-    def __init__(self, x, y, sprite_path, rng):
-        super().__init__(x, y, sprite_path, rng)
-        self.is_cop = True
-        self.speed = COP_SPEED
-        self.contact_damage_cd  = COP_CONTACT_DAMAGE_CD
+    is_cop = True
 
-    def _chase_step(self, world, player_rect, max_step):
-        """Return (dx, dy) in pixels: this frame's step toward the player."""
-        my_cx = self.x + TILE_SIZE / 2
-        my_cy = self.y + TILE_SIZE / 2
-        tx, ty = int(my_cx // TILE_SIZE), int(my_cy // TILE_SIZE)
-        player_tile = (player_rect.centerx // TILE_SIZE, player_rect.centery // TILE_SIZE)
+    def __init__(self, tile, rng):
+        super().__init__(tile, "cop", rng)
+        self.idle_timer = 0
+        self.gone_home = False
 
-        gap_x = player_rect.centerx - my_cx
-        gap_y = player_rect.centery - my_cy
-        horizontal_first = abs(gap_x) >= abs(gap_y)
-
-        distances = world.distances_to(*player_tile)
-        if (tx, ty) != player_tile and (tx, ty) in distances:
-            # Follow the path: pick a neighbour tile that is one step closer
-            sideways = [(1, 0), (-1, 0)]
-            updown = [(0, 1), (0, -1)]
-            # Compare whole tiles, not pixels, so the choice stays the same until
-            # the cop enters a new tile (otherwise it wobbles back and forth)
-            wide = abs(player_tile[0] - tx) >= abs(player_tile[1] - ty)
-            options = sideways + updown if wide else updown + sideways
-            for step_x, step_y in options:
-                if distances.get((tx + step_x, ty + step_y), 99999) < distances[(tx, ty)]:
-                    break
-            gap_x = (tx + step_x) * TILE_SIZE - self.x
-            gap_y = (ty + step_y) * TILE_SIZE - self.y
-            # Line up with the tile first, so we don't catch on corners
-            if step_x != 0:
-                horizontal_first = gap_y == 0
-            else:
-                horizontal_first = gap_x != 0
-
-        # Move along one axis, without overshooting the goal
-        if horizontal_first:
-            return max(-max_step, min(max_step, gap_x)), 0
-        return 0, max(-max_step, min(max_step, gap_y))
-
-    def update(self, dt, world, player_rect, wanted_level):
-        if not self.alive:
-            return
-        if self.hit_flash_timer > 0:
-            self.hit_flash_timer -= dt
-        if self.contact_dmg_timer > 0:
-            self.contact_dmg_timer -= dt
-
-        chasing = wanted_level > 0    # no stars = forgiven
-        # Same speed per second at any frame rate (FPS * dt is 1.0 at 60 FPS)
-        max_step = self.speed * FPS * dt
-
-        if chasing:
-            dx, dy = self._chase_step(world, player_rect, max_step)
-        elif self.idle_timer > 0:
-            self.idle_timer -= dt     # standing still for a moment
-            dx, dy = 0, 0
-        else:
-            self.move_timer  -= dt
-            if self.move_timer <= 0:
-                self._pick_direction()
-            dx = self.direction[0] * max_step * 0.5
-            dy = self.direction[1] * max_step * 0.5
-
-        moving = (dx, dy) != (0, 0)
-        if dx < 0:
-            self.facing_left = True
-        elif dx > 0:
-            self.facing_left = False
-
-        if dx != 0:
-            r = pygame.Rect(int(self.x + dx), int(self.y), self.width, self.height)
-            if not world.rect_collides(r): 
-                self.x += dx
-            else:
-                self._pick_direction()
-
-        if dy != 0:
-            r = pygame.Rect(int(self.x), int(self.y + dy), self.width, self.height)
-            if not world.rect_collides(r):
-                self.y += dy
-            else:
-                self._pick_direction()
-
-        if chasing and self.contact_dmg_timer <= 0  and self.get_rect().colliderect(player_rect):
-            self.contact_dmg_timer = self.contact_damage_cd
-            self._wants_to_damage_player = True
-        else:
-            self._wants_to_damage_player = False
-
-        self._update_animation(dt, moving)
+    def scare(self):
+        pass        # cops don't run
 
     def take_hit(self, damage):
-        self.hp -= damage
-        self.hit_flash_timer = 0.15
-        if self.hp <= 0:
-            self.alive = False
+        super().take_hit(damage)
+        self.flee_timer = 0
 
+    def update(self, dt, world, player, wanted_level):
+        self.contact_dmg_timer = max(0, self.contact_dmg_timer - dt)
+        chasing = wanted_level > 0    # no stars = forgiven
+        if chasing:
+            self._follow_path(player.tile(), (player.x, player.y), world, COP_SPEED, dt)
+        elif world.exit_tile is not None:
+            # Inside a building: walk out of the door
+            self._follow_path(world.exit_tile, tile_center(world.exit_tile), world, COP_SPEED * 0.6, dt)
+            self.gone_home = self.tile() == world.exit_tile
+        else:
+            self.wander(dt, world, COP_SPEED * 0.5)
+        self.move(dt, world)
+        self.try_to_hurt(player, chasing, COP_CONTACT_DAMAGE_CD)
 
+    def _follow_path(self, goal_tile, goal_point, world, speed, dt):
+        """Walk to the neighbour tile that is one step closer to the goal."""
+        here = self.tile()
+        distances = world.distances_to(*goal_tile)
+        if here == goal_tile or here not in distances:
+            self.walk_toward(*goal_point, speed, dt)
+            return
+        # Compare whole tiles, not pixels, so the choice stays the same until
+        # we enter a new tile (otherwise the cop wobbles back and forth)
+        wide = abs(goal_tile[0] - here[0]) >= abs(goal_tile[1] - here[1])
+
+        def sort_key(tile):
+            sideways = tile[1] == here[1]
+            return distances.get(tile, 99999), sideways != wide
+
+        self.target = min(world.neighbours(here), key=sort_key)
+        self.walk_toward(*tile_center(self.target), speed, dt)

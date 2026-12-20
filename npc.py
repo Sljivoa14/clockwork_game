@@ -1,182 +1,140 @@
 """
 npc.py
 ------
-NPC: wander, flee when hit, chase + attack when wanted level is high enough.
+Civilians. They stroll along the sidewalks, run away from danger, and a few
+brave ones fight back when your wanted level is high enough.
+
+NPCs always walk from the middle of one tile to the middle of the next one.
+That keeps them from scraping along walls.
 """
 
-import pygame
+import math
+
+from actor import Actor
 from settings import (
-    TILE_SIZE, NPC_SPEED, NPC_FLEE_SPEED, RED_FLASH, NPC_CONTACT_DAMAGE,
-    COP_CONTACT_DAMAGE_CD, FPS,
+    TILE_SIZE, FPS, NPC_MAX_HP, NPC_SPEED, NPC_FLEE_SPEED, NPC_CHASE_SPEED,
+    NPC_BRAVE_CHANCE, NPC_CONTACT_DAMAGE_CD, CHASE_WANTED, CHASE_RANGE,
+    ATTACK_DISTANCE,
 )
 
-DIRECTIONS = [(0,0),(1,0),(-1,0),(0,1),(0,-1)]
 
-NPC_MAX_HP  = 70
-CHASE_WANTED = 2      # wanted stars needed before NPCs chase you
-CHASE_RANGE = 80     # pixels — how close before an aggressive NPC chases
-CONTACT_DAMAGE_CD = 0.6    # seconds between contact-damage ticks
+def tile_center(tile):
+    """Where an actor's feet go to stand in the middle of a tile."""
+    return tile[0] * TILE_SIZE + TILE_SIZE / 2, tile[1] * TILE_SIZE + 10
 
-class NPC:
-    def __init__(self, x, y, sprite_path, rng, role="civilian"):
-        self.x   = float(x)
-        self.y   = float(y)
+
+class NPC(Actor):
+    is_cop = False
+
+    def __init__(self, tile, char_id, rng, stays=False):
+        super().__init__(*tile_center(tile), char_id)
         self.rng = rng
-        self.role = role
-        self.is_cop = role == "cop"
-
-        sheet = pygame.image.load(sprite_path).convert_alpha()
-        self.frames = {
-            "stand": sheet.subsurface(pygame.Rect(0, 0, TILE_SIZE, TILE_SIZE)),
-            "walk":  sheet.subsurface(pygame.Rect(0, TILE_SIZE, TILE_SIZE, TILE_SIZE)),
-        }
-        self.facing_left = False
-        self.anim_timer = 0.0
-        self.anim_speed = 0.20
-        self.current_frame = "stand"
-
-        # Health
+        self.stays = stays                  # shopkeepers stay at their counter
+        self.brave = rng.random() < NPC_BRAVE_CHANCE
         self.hp = NPC_MAX_HP
-        self.alive = True
-
-        # Wander state
-        self.direction  = (0, 0)
-        self.move_timer = 0.0
-        self.idle_timer = 0.0
-        self.pause_timer = 0.0
-        self._pick_direction()
-
-        # Reaction timers
-        self.flee_timer  = 0.1
-        self.hit_flash_timer  = 0.0
-        self.contact_dmg_timer = 0.0   # cooldown so contact damage isn't instant per-frame
-        self._wants_to_damage_player = False
-
-    @property
-    def width(self):  return TILE_SIZE
-    @property
-    def height(self): return TILE_SIZE
-
-    def get_rect(self):
-        return pygame.Rect(int(self.x), int(self.y), self.width, self.height)
+        self.target = tile                  # the tile we're walking to
+        self.heading = (0, 1)               # the direction we came from
+        self.idle_timer = rng.uniform(0, 2)
+        self.flee_timer = 0.0
+        self.contact_dmg_timer = 0.0        # time until it can hurt you again
+        self.wants_to_damage_player = False
 
     def take_hit(self, damage):
         self.hp -= damage
-        self.hit_flash_timer = 0.15
+        self.hit_flash_timer = 0.12
         if self.hp <= 0:
             self.alive = False
-            return
-        if not self.is_cop:
+        else:
             self.flee_timer = 3.0
 
-    def _pick_direction(self):
-        if self.rng.random () < 0.35:
-            self.direction = (0, 0)
-            self.idle_timer = self.rng.uniform(0.8, 2.0)
-        else:
-            self.direction = self.rng.choice(DIRECTIONS[1:])
-            self.move_timer = self.rng.uniform(1.0, 2.5)
-            self.idle_timer = 0.0
+    def scare(self):
+        """Something violent happened nearby."""
+        if not self.brave:
+            self.flee_timer = max(self.flee_timer, self.rng.uniform(2.0, 4.0))
 
-    def update(self, dt, world, player_rect, wanted_level):
-        if not self.alive:
-            return
-        if self.hit_flash_timer > 0:
-            self.hit_flash_timer -= dt
-        if self.contact_dmg_timer > 0:
-            self.contact_dmg_timer -= dt
+    def update(self, dt, world, player, wanted_level):
+        self.contact_dmg_timer = max(0, self.contact_dmg_timer - dt)
+        self.flee_timer = max(0, self.flee_timer - dt)
+
+        distance = self.distance_to(player)
+        attacking = (self.brave and self.flee_timer <= 0
+                     and wanted_level >= CHASE_WANTED and distance < CHASE_RANGE)
         if self.flee_timer > 0:
-            self.flee_timer -= dt
-
-        px, py = player_rect.centerx, player_rect.centery
-        my_cx  = self.x + TILE_SIZE / 2
-        my_cy  = self.y + TILE_SIZE / 2
-        dist = ((my_cx - px)**2 + (my_cy - py)**2) ** 0.5
-
-        aggressive = self.is_cop or (wanted_level >= CHASE_WANTED and dist < CHASE_RANGE)
-
-        if self.flee_timer > 0 and not self.is_cop:
-            dx, dy = self._away_from(player_rect)
-            speed = NPC_FLEE_SPEED
-        elif aggressive:
-            dx = 1 if px > my_cx else (-1 if px < my_cx else 0)
-            dy = 1 if py > my_cy else (-1 if py < my_cy else 0)
-            if abs(px - my_cx) >= abs(py - my_cy):
-                dy = 0
-            else:
-                dx = 0
-            speed = NPC_FLEE_SPEED  # chase at flee speed — feels threatening
+            self._flee(dt, world, player)
+        elif attacking:
+            self.walk_toward(player.x, player.y, NPC_CHASE_SPEED, dt)
         else:
-            if self.idle_timer > 0:
-                self.idle_timer -= dt
-                dx, dy = 0, 0
-            else:
-                self.move_timer -= dt
-                if self.move_timer <= 0:
-                    self._pick_direction()
-                dx, dy = self.direction
-            speed = NPC_SPEED
+            self.wander(dt, world, NPC_SPEED)
+        self.move(dt, world)
+        self.try_to_hurt(player, attacking, NPC_CONTACT_DAMAGE_CD)
 
-        # Same speed per second at any frame rate (this is 1.0 at 60 FPS)
-        speed *= FPS * dt
+    # ── Building blocks, also used by cop.py ──────────────────────────────────
 
-        moving = (dx, dy) != (0,0)
-        if dx < 0:
-            self.facing_left = True
-        elif dx > 0:
-            self.facing_left = False
+    def walk_toward(self, x, y, speed, dt):
+        """Walk straight to a point. Returns True when we're there."""
+        dx, dy = x - self.x, y - self.y
+        distance = math.hypot(dx, dy)
+        if distance < 2:
+            self.steer(0, 0, dt)
+            return True
+        pace = speed * FPS * min(1, distance / 4 + 0.3)    # slow down at the end
+        self.steer(dx / distance * pace, dy / distance * pace, dt)
+        self.face(dx, dy)
+        return False
 
-        if dx != 0:
-            r = pygame.Rect(int(self.x + dx * speed), int(self.y), self.width, self.height)
-            if not world.rect_collides(r):
-                self.x += dx * speed
-            elif not self.is_cop and self.flee_timer <= 0:
-                self._pick_direction()
-
-        if dy != 0:
-            r = pygame.Rect(int(self.x), int(self.y + dy * speed), self.width, self.height)
-            if not world.rect_collides(r):
-                self.y += dy * speed
-            elif not self.is_cop and self.flee_timer <= 0:
-                self._pick_direction()
-
-        if (aggressive
-                and self.contact_dmg_timer <= 0
-                and self.get_rect().colliderect(player_rect)):
-            self.contact_dmg_timer = COP_CONTACT_DAMAGE_CD if self.is_cop else CONTACT_DAMAGE_CD
-            self._wants_to_damage_player = True
-        else:
-            self._wants_to_damage_player = False
-        self._update_animation(dt, moving)
-
-
-    def _away_from(self, player_rect):
-        dx = self.x - player_rect.x
-        dy = self.y - player_rect.y
-        if dx == 0 and dy == 0:
-            return self.rng.choice(DIRECTIONS[1:])
-        if abs(dx) >= abs(dy):
-            return (1 if dx > 0 else -1), 0
-        else:
-            return 0, (1 if dy > 0 else -1)
-
-    def _update_animation(self, dt, moving):
-        if not moving:
-            self.current_frame = "stand"
-            self.anim_timer = 0.0
+    def wander(self, dt, world, speed):
+        if self.idle_timer > 0 or self.stays:
+            self.idle_timer -= dt
+            self.steer(0, 0, dt)
             return
-        self.anim_timer += dt
-        if self.anim_timer >= self.anim_speed:
-            self.anim_timer = 0.0
-            self.current_frame = "walk" if self.current_frame == "stand" else "stand"
+        # Got pushed off course? Start again from where we are.
+        here = self.tile()
+        if abs(here[0] - self.target[0]) + abs(here[1] - self.target[1]) > 1:
+            self.target = here
+        if self.walk_toward(*tile_center(self.target), speed, dt):
+            if self.rng.random() < 0.04:
+                self.idle_timer = self.rng.uniform(0.8, 2.5)
+            self._pick_next_tile(world)
 
-    def draw(self, surface, camera_x, camera_y):
-        img = self.frames[self.current_frame]
-        if self.facing_left:
-            img = pygame.transform.flip(img, True, False)
-        if self.hit_flash_timer > 0:
-            flashed = img.copy()
-            flashed.fill(RED_FLASH, special_flags=pygame.BLEND_RGBA_MULT)
-            img = flashed
+    def _pick_next_tile(self, world):
+        """Prefer sidewalks and walking straight on, avoid turning around."""
+        x, y = self.target
+        options = world.neighbours((x, y))
+        if not options:
+            return
+        weights = []
+        for nx, ny in options:
+            weight = world.walk_weight((nx, ny))
+            if (nx - x, ny - y) == self.heading:
+                weight *= 6
+            elif (x - nx, y - ny) == self.heading:
+                weight *= 0.1
+            weights.append(weight)
+        self.target = self.rng.choices(options, weights)[0]
+        self.heading = (self.target[0] - x, self.target[1] - y)
 
-        surface.blit(img, (self.x - camera_x, self.y - camera_y))
+    def _flee(self, dt, world, player):
+        """Run to whichever tile next to us is the farthest from the player."""
+        here = self.tile()
+        px, py = player.tile()
+        # A little bonus for going straight on, so we don't zigzag
+        def how_good(tile):
+            same_way = (tile[0] - here[0], tile[1] - here[1]) == self.heading
+            return math.hypot(tile[0] - px, tile[1] - py) + (0.3 if same_way else 0)
+
+        options = world.neighbours(here)
+        if options:
+            best = max(options, key=how_good)
+            self.heading = (best[0] - here[0], best[1] - here[1])
+            self.target = best
+            self.walk_toward(*tile_center(best), NPC_FLEE_SPEED, dt)
+        else:
+            self.steer(0, 0, dt)
+
+    def try_to_hurt(self, player, attacking, cooldown):
+        self.wants_to_damage_player = False
+        if attacking and self.contact_dmg_timer <= 0 and self.distance_to(player) < ATTACK_DISTANCE:
+            self.contact_dmg_timer = cooldown
+            self.wants_to_damage_player = True
+            self.face(player.x - self.x, player.y - self.y)
+            self.push(player.x - self.x, player.y - self.y, 50)    # throws a punch

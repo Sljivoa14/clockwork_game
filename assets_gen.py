@@ -1,387 +1,631 @@
 """
 assets_gen.py
 -------------
-Generates all the pixel-art images the game needs, using Pillow (PIL).
+Draws all the pixel art in the game, using Pillow (PIL).
 
 Why generate art instead of drawing it by hand in an image editor?
 - It's reproducible: anyone can run this script and get the same assets.
-- It's a nice intro to the idea that "pixel art" is really just a grid
-  of colored squares - which is exactly what a 2D list of colors is.
+- Pixel art is really just a grid of colored squares. Below you can literally
+  SEE the characters as text: every letter is one pixel of a certain color.
 - Zero copyright concerns since every pixel is drawn by code.
 
-Run this once before running main.py:
+Run this whenever you change the art or add a character:
     python assets_gen.py
 
-It creates an "assets" folder with:
-    tile_grass.png
-    tile_road.png
-    tile_sidewalk.png
-    tile_building.png
-    tile_tree.png
-    player.png   (a 2-frame walk animation, stacked vertically: 16x32)
+It writes into assets/characters, assets/city, assets/items and assets/rooms
+(the room furniture is in assets_rooms.py). Older images that sit directly
+inside assets/ are not touched.
 """
 
-from PIL import Image
 import os
+import random
 
-TILE = 16  # every sprite/tile is 16x16 pixels
-OUT_DIR = os.path.join(os.path.dirname(__file__), "assets")
+from PIL import Image, ImageDraw
 
+from characters import EVERYONE
 
-def new_tile():
-    """Start with a blank, fully transparent 16x16 image."""
-    return Image.new("RGBA", (TILE, TILE), (0, 0, 0, 0))
-
-
-def fill(img, color):
-    """Fill the whole image with one color."""
-    for x in range(TILE):
-        for y in range(TILE):
-            img.putpixel((x, y), color)
+TILE = 16
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+OUTLINE = (30, 22, 38)      # a dark purple looks softer than pure black
 
 
-def make_grass():
-    img = new_tile()
-    base = (51, 122, 56)       # medium green
-    speck = (74, 153, 79)      # lighter green speckle
-    fill(img, base)
-    # Sprinkle some lighter pixels in a fixed pattern so every grass
-    # tile looks slightly textured but still tiles seamlessly-ish.
-    speckles = [(2, 2), (5, 9), (9, 4), (12, 12), (3, 13), (13, 6), (7, 7)]
-    for (x, y) in speckles:
-        img.putpixel((x, y), speck)
+# ── Small helpers ─────────────────────────────────────────────────────────────
+
+def shade(color, amount):
+    """
+    A darker (amount < 0) or lighter (amount > 0) version of a color.
+    Shadows drift to blue and highlights to yellow: an old pixel-art trick.
+    """
+    r, g, b = color[:3]
+    if amount < 0:
+        k = 1 + amount
+        return int(r * k), int(g * k), int(min(255, b * k - 10 * amount))
+    return (int(r + (255 - r) * amount),
+            int(g + (250 - g) * amount),
+            int(b + (max(b, 220) - b) * amount * 0.8))
+
+
+def blank(w=TILE, h=TILE):
+    return Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+
+def draw_text_art(rows, palette):
+    """Turn a list of text rows into an image. '.' is transparent."""
+    img = blank(len(rows[0]), len(rows))
+    for y, row in enumerate(rows):
+        for x, letter in enumerate(row):
+            if letter in palette:
+                img.putpixel((x, y), palette[letter] + (255,))
     return img
 
 
-def make_road():
-    img = new_tile()
-    asphalt = (50, 50, 54)
-    crack = (66, 66, 70)
-    fill(img, asphalt)
-    # A couple of "crack" pixels for texture.
-    for (x, y) in [(3, 5), (4, 5), (10, 9), (11, 10), (7, 2)]:
-        img.putpixel((x, y), crack)
+def add_outline(img):
+    """Put a dark outline around everything that isn't transparent."""
+    out = img.copy()
+    for y in range(img.height):
+        for x in range(img.width):
+            if img.getpixel((x, y))[3]:
+                continue
+            for nx, ny in ((x+1, y), (x-1, y), (x, y+1), (x, y-1)):
+                inside = 0 <= nx < img.width and 0 <= ny < img.height
+                if inside and img.getpixel((nx, ny))[3]:
+                    out.putpixel((x, y), OUTLINE + (255,))
+                    break
+    return out
+
+
+def speckled(base, spots, rng, w=TILE, h=TILE):
+    """A flat color with random pixels: spots = [(color, how_many), ...]"""
+    img = Image.new("RGBA", (w, h), base + (255,))
+    for color, count in spots:
+        for _ in range(count):
+            img.putpixel((rng.randrange(w), rng.randrange(h)), color + (255,))
     return img
 
 
-def make_sidewalk():
-    img = new_tile()
-    concrete = (158, 158, 150)
-    line = (120, 120, 114)
-    fill(img, concrete)
-    # Grid lines like concrete slabs.
-    for x in range(TILE):
-        img.putpixel((x, 0), line)
-    for y in range(TILE):
-        img.putpixel((0, y), line)
-    return img
+def save(img, folder, name):
+    os.makedirs(os.path.join(OUT_DIR, folder), exist_ok=True)
+    img.save(os.path.join(OUT_DIR, folder, name + ".png"))
 
 
-def make_building():
-    img = new_tile()
-    brick = (120, 60, 50)
-    mortar = (90, 44, 38)
-    fill(img, brick)
-    # Simple brick pattern: horizontal mortar lines every 4px,
-    # with bricks offset every other row for a classic look.
-    for y in range(0, TILE, 4):
-        for x in range(TILE):
-            img.putpixel((x, y), mortar)
-    for row in range(TILE // 4):
-        offset = 4 if row % 2 == 0 else 0
-        for x in range(offset, TILE, 8):
-            for y in range(row * 4 + 1, row * 4 + 4):
-                if y < TILE:
-                    img.putpixel((x % TILE, y), mortar)
-    return img
+# ── Characters (16x24 pixels per frame) ───────────────────────────────────────
+# h/H hair      s/S skin     e eyes      j/J jacket    t shirt
+# a/A/n = the arm that holds the weapon (sleeve, sleeve shadow, hand)
+# b/B/m = the other arm      g belt      p/P pants     o/O boots
+# c/C/K/k = headwear (color, shadow, shine, brim)
+
+HEADS = {
+    "down": ["................",
+             ".....hhhhhh.....",
+             "....hhHHHhhh....",
+             "....hhhhhhhh....",
+             "....hhsshhsh....",
+             "....hsessesh....",
+             "....ssessess....",
+             ".....ssssss.....",
+             ".....SSssSS....."],
+    "up":   ["................",
+             ".....hhhhhh.....",
+             "....hhHHHhhh....",
+             "....hhhhhhhh....",
+             "....hhhhhhhh....",
+             "....hhhhhhhh....",
+             "....hhhhhhhh....",
+             ".....hhhhhh.....",
+             "......SSSS......"],
+    "side": ["................",
+             ".....hhhhhh.....",
+             "....hhhHHHhh....",
+             "....hhhhhhhh....",
+             "....hhhhhsss....",
+             "....hhhssses....",
+             "....hhhsssess...",
+             ".....hSsssss....",
+             ".....SSssss....."],
+}
+
+BODIES = {
+    "down": [".....jjSSjj.....",
+             "...ajjjttjjjb...",
+             "..aaJjjttjjJbb..",
+             "..aaJjjttjjJbb..",
+             "..aaJjjttjjJbb..",
+             "..AAJjjjjjjJBB..",
+             "..nnJJJJJJJJmm..",
+             "....gggggggg...."],
+    "up":   [".....jjjjjj.....",
+             "...bjjjjjjjja...",
+             "..bbJjjjjjjJaa..",
+             "..bbJjjjjjjJaa..",
+             "..bbJjjjjjjJaa..",
+             "..BBJjjJJjjJAA..",
+             "..mmJJJJJJJJnn..",
+             "....gggggggg...."],
+    "side": ["......jjjj......",
+             ".....jjjjjt.....",
+             ".....JaaaJt.....",
+             ".....JaaaJj.....",
+             ".....JaaaJj.....",
+             ".....JAAAJj.....",
+             ".....JJnnJJ.....",
+             ".....gggggg....."],
+}
+
+# Each list is: standing, one step, the other step
+LEGS_FRONT = [
+    ["....pppppppp....",
+     "....pppPPppp....",
+     "....ppp..ppp....",
+     "....PPp..pPP....",
+     "....ooo..ooo....",
+     "....ooo..ooo...."],
+    ["....pppppppp....",
+     "....pppPPppp....",
+     "....ppp..PPP....",
+     "....ppp..OOO....",
+     "....ooo.........",
+     "....ooo........."],
+    ["....pppppppp....",
+     "....pppPPppp....",
+     "....PPP..ppp....",
+     "....OOO..ppp....",
+     ".........ooo....",
+     ".........ooo...."],
+]
+LEGS_SIDE = [
+    [".....pppppp.....",
+     ".....Pppppp.....",
+     "......pppp......",
+     "......Pppp......",
+     "......oooo......",
+     "......ooooo....."],
+    [".....pppppp.....",
+     ".....PPpppp.....",
+     "....PPP.pppp....",
+     "....PP...ppp....",
+     "...OOO...oooo...",
+     "...OO....oooo..."],
+    [".....pppppp.....",
+     ".....ppPPPP.....",
+     "....ppp.PPPP....",
+     "....pp...PPP....",
+     "...ooo...OOOO...",
+     "...oo....OOOO..."],
+]
 
 
-def make_tree():
-    img = new_tile()
-    trunk = (90, 60, 35)
-    leaves = (40, 95, 45)
-    leaves_dark = (30, 75, 35)
-    fill(img, (0, 0, 0, 0))  # keep background transparent
-    # Trunk
-    for y in range(11, 16):
-        for x in range(7, 9):
-            img.putpixel((x, y), trunk)
-    # Leafy canopy (a rough circle/blob)
-    canopy_pixels = []
-    for y in range(2, 12):
-        for x in range(2, 14):
-            dx, dy = x - 7.5, y - 6.5
-            if dx * dx + dy * dy <= 30:
-                canopy_pixels.append((x, y))
-    for (x, y) in canopy_pixels:
-        color = leaves_dark if (x + y) % 5 == 0 else leaves
-        img.putpixel((x, y), color)
-    return img
+def put_row(rows, y, text):
+    """Stamp `text` over row y, where '.' means 'keep what was there'."""
+    rows[y] = "".join(new if new != "." else old
+                      for new, old in zip(text, rows[y]))
 
 
-"""
-    16x32 sprite sheet: frame 0 (top 16px) = right leg forward,
-    frame 1 (bottom 16px) = left leg forward.
-    Both frames have eyes and a mouth now.
-"""
-def make_person_sheet(jacket=(45,45,50), hair=(40,20,20),
-                      pants=(35,35,60),  skin=(224,172,133)):
-    sheet = Image.new("RGBA", (TILE, TILE * 2), (0, 0, 0, 0))
-    boots = (20, 20, 20)
-    eye_color = (30, 20,20)
-    mouth_col = (160, 90, 80)
-    def draw_base(img):
-        #head
-        for x in range(5, 11):
-            for y in range(1, 6):
-                img.putpixel((x, y), skin)
-        #hair
-        for (x ,y) in [(5,1),(6,0),(7,0),(8,0),(9,0),(10,1),(4,2),(11,2)]:
-            img.putpixel((x, y), hair)
-        
-        #eyes
-        img.putpixel((6, 3), eye_color)
-        img.putpixel((9,3), eye_color)
+def style_head(view, look):
+    """The head rows for this view, with hair style, beard, hat..."""
+    rows = list(HEADS[view])
+    style = look.get("hair_style", "short")
+    extras = look.get("extras", [])
+    wear = look.get("headwear")
 
-        #mouth
-        img.putpixel((7, 4), mouth_col)
-        img.putpixel((8, 5), mouth_col)
+    if style == "bald":
+        rows = [r.replace("h", "s").replace("H", "s") for r in rows]
+    if style == "bun":
+        if view == "side":
+            put_row(rows, 3, "..hh............")
+            put_row(rows, 4, "..hhh...........")
+        elif view == "up":
+            put_row(rows, 3, "......HHHH......")
+            put_row(rows, 4, "......HHHH......")
 
-        #torso
-        for x in range(4, 12):
-            for y in range(6, 12):
-                img.putpixel((x, y), jacket)
-        for y in range(6, 11):
-            img.putpixel((3, y), jacket)
-            img.putpixel((12,y), jacket)
+    if "beard" in extras and view == "down":
+        put_row(rows, 7, ".....hssssh.....")
+        put_row(rows, 8, ".....hhhhhh.....")
+    elif "beard" in extras and view == "side":
+        put_row(rows, 7, "......hhssh.....")
+        put_row(rows, 8, "......hhhhh.....")
 
-    
-    #----------Frame 0: right leg forward, left leg back----------
-    frame0 = new_tile()
-    draw_base(frame0)
-    #left leg (back) - shorter, starts lower the the other
-    for x in range(6, 8):
-        for y in range(13, 16):
-            frame0.putpixel((x, y), pants)
-        frame0.putpixel((x, 15), boots)
-    #right leg (forward) - full lenth
-    for x in range(9, 11):
-        for y in range(11, 16):
-            frame0.putpixel((x, y), pants)
-        frame0.putpixel((x, 15), boots)
+    if "shades" in extras and view == "down":
+        put_row(rows, 5, ".....eeeeee.....")
+        put_row(rows, 6, ".....eesSee.....")
+    elif "shades" in extras and view == "side":
+        put_row(rows, 5, ".......eeeee....")
+
+    if wear:
+        put_row(rows, 1, ".....cccccc.....")
+        put_row(rows, 2, "....ccKKKccc....")
+        put_row(rows, 3, "....cccccccc....")
+    if wear == "cap":
+        put_row(rows, 4, {"down": "....kkkkkkkk....",
+                          "up":   "....CCCCCCCC....",
+                          "side": "....CCCCkkkkkk.."}[view])
+    elif wear == "beanie":
+        put_row(rows, 4, "....CCCCCCCC....")
+    elif wear == "hat":
+        put_row(rows, 3, "....kkkkkkkk....")
+        put_row(rows, 4, "..CccccccccccC..")
+    elif wear == "hood":
+        put_row(rows, 4, {"down": "....ccCCCCcc....",
+                          "up":   "....cccccccc....",
+                          "side": "....cccccCC....."}[view])
+        for y in (5, 6, 7):
+            put_row(rows, y, {"down": "....C......C....",
+                              "up":   "....cccccccc....",
+                              "side": "....ccC........."}[view])
+        put_row(rows, 8, {"down": "....Cc....cC....",
+                          "up":   "....CCCCCCCC....",
+                          "side": "....cccC........"}[view])
+    return rows
 
 
-    #------frame 1: left leg forward, right leg back---------------
-    frame1 = new_tile()
-    draw_base(frame1)
-    #left leg forward /full length
-    for x in range(6, 8):
-        for y in range(11, 16):
-            frame1.putpixel((x, y), pants)
-        frame1.putpixel((x, 15), boots)
-    #right leg (back) - shorter, starts lower then the other
-    for x in range(9, 11):
-        for y in range(13, 16):
-            frame1.putpixel((x, y), pants)
-        frame1.putpixel((x, 15), boots)
+def style_body(view, look):
+    """The body rows for this view, with badge, long hair, short sleeves."""
+    rows = list(BODIES[view])
+    if "badge" in look.get("extras", []):
+        rows = [r.replace("t", "j") for r in rows]
+        if view == "down":
+            put_row(rows, 2, ".........t......")
+            put_row(rows, 3, ".........t......")
+    if look.get("hair_style") == "long":
+        if view == "down":
+            put_row(rows, 0, "....h......h....")
+            put_row(rows, 1, "....h......h....")
+        elif view == "up":
+            put_row(rows, 0, "....hhhhhhhh....")
+            put_row(rows, 1, "....hhHhhHhh....")
+            put_row(rows, 2, ".....hhhhhh.....")
+        else:
+            put_row(rows, 0, "....hhh.........")
+            put_row(rows, 1, "....hh..........")
+    if look.get("sleeves") == "short":        # bare forearms
+        for y in (4, 5):
+            for sleeve, skin in (("a", "n"), ("A", "n"), ("b", "m"), ("B", "m")):
+                rows[y] = rows[y].replace(sleeve, skin)
+    return rows
 
-    
-    sheet.paste(frame0, (0, 0))
-    sheet.paste(frame1, (0, TILE))
+
+def make_palette(look):
+    """Which color each letter stands for, for this character."""
+    hat = look.get("hat", (0, 0, 0))
+    jacket = look["jacket"]
+    return {
+        "h": look["hair"],           "H": shade(look["hair"], 0.22),
+        "s": look["skin"],           "S": shade(look["skin"], -0.22),
+        "j": jacket,                 "J": shade(jacket, -0.28),
+        "a": shade(jacket, 0.10),    "A": shade(jacket, -0.16),
+        "b": shade(jacket, 0.04),    "B": shade(jacket, -0.20),
+        "n": look["skin"],           "m": shade(look["skin"], -0.1),
+        "p": look["pants"],          "P": shade(look["pants"], -0.28),
+        "o": look["boots"],          "O": shade(look["boots"], -0.35),
+        "c": hat,                    "C": shade(hat, -0.28),
+        "K": shade(hat, 0.25),       "k": shade(hat, -0.5),
+        "t": look["shirt"],          "e": (34, 26, 40),
+        "g": shade(look["pants"], -0.45),
+    }
+
+
+def make_character_frame(look, view, step, armed):
+    """Draw one 16x24 picture of a character."""
+    pal = make_palette(look)
+    upper = style_head(view, look) + style_body(view, look)
+
+    if armed:
+        # Remove the weapon arm: the game draws that one itself.
+        # Behind the arm there's jacket (side view) or nothing (front, back).
+        behind = "j" if view == "side" else "."
+        for letter in "aAn":
+            upper = [r.replace(letter, behind) for r in upper]
+    elif step and view != "side":
+        # Swing the arms: one hand comes up as the opposite leg goes forward
+        hand, sleeve = ("n", "A") if step == 1 else ("m", "B")
+        upper[15] = upper[15].replace(hand, ".")
+        upper[14] = upper[14].replace(sleeve, hand)
+
+    img = blank(TILE, 24)
+    legs = draw_text_art((LEGS_SIDE if view == "side" else LEGS_FRONT)[step], pal)
+    img.paste(legs, (0, 17), legs)
+
+    if "coat" in look.get("extras", []):          # coat tails over the legs
+        d = ImageDraw.Draw(img)
+        x0, x1 = (5, 10) if view == "side" else (4, 11)
+        d.rectangle((x0, 17, x1, 19), fill=pal["j"])
+        d.line((x0, 19, x1, 19), fill=pal["J"])
+        if view == "down":
+            d.rectangle((7, 18, 8, 19), fill=pal["P"])
+
+    body = draw_text_art(upper, pal)
+    img.paste(body, (0, 1 if step else 0), body)   # bob up and down while walking
+    return add_outline(img)
+
+
+def make_character_sheet(look):
+    """
+    One sheet per character: 6 columns x 3 rows of 16x24 frames.
+        columns 0-2 : standing, step, other step
+        columns 3-5 : the same, but without the weapon arm
+        rows        : facing down, up, right (left is a mirror image)
+    """
+    sheet = blank(TILE * 6, 24 * 3)
+    for row, view in enumerate(("down", "up", "side")):
+        for column in range(6):
+            frame = make_character_frame(look, view, column % 3, armed=column >= 3)
+            sheet.paste(frame, (column * TILE, row * 24))
     return sheet
 
-def make_cop_sheet():
-    """
-    Police officer: dark blue uniform, gold badge, police cap with brim,
-    face with eyes and a stern mouth.
 
-    """
-    sheet      = Image.new("RGBA", (TILE, TILE*2), (0,0,0,0))
-    uniform    = (40,  60, 120)
-    uni_dark   = (28,  42,  88)
-    skin       = (224,172, 133)
-    badge      = (220,190,  50)
-    belt       = (25,  20,  18)
-    boots      = (15,  15,  15)
-    cap        = (25,  40,  90)
-    brim       = (18,  28,  65)
-    eye_color  = (25,  15,  15)
-    mouth_col  = (130, 70,  65)
+# ── Weapons and cash ──────────────────────────────────────────────────────────
 
-#ACAB
-    def draw_cop_base(img):
-        #cap
-        for x in range(4, 12):
-            for y in range(0, 2):
-                img.putpixel((x, y), cap)
+def make_items():
+    steel = {"w": (236, 242, 246), "v": (164, 178, 196), "g": (112, 88, 56),
+             "h": (110, 66, 46), "H": (74, 44, 38)}
+    save(add_outline(draw_text_art([
+        "..............",
+        ".hhhgwwwwww...",
+        ".HhHgvvvvvvv..",
+        ".............."], steel)), "items", "knife")
 
-        #Brim
-        for x in range(3, 13):
-            img.putpixel((x, 2), brim)
+    gun = {"m": (146, 152, 170), "M": (92, 98, 118), "d": (58, 60, 78),
+           "k": (120, 76, 54), "K": (86, 52, 44), "r": (240, 90, 70)}
+    save(add_outline(draw_text_art([
+        "..............",
+        ".d........r...",
+        ".mmmmmmmmmmm..",
+        ".MMdMMMMMMMd..",
+        ".dddddddddd...",
+        ".kkk.d........",
+        ".kKkd.........",
+        ".kkk..........",
+        ".............."], gun)), "items", "pistol")
+    save(add_outline(draw_text_art([
+        "..............",
+        ".dmmmmmmmmmr..",
+        ".dMMMMMMMMM...",
+        ".............."], gun)), "items", "pistol_top")
 
-        #face 
-        for x in range(5, 11):
-            for y in range(2, 6):
-                img.putpixel((x, y), skin)
-        
-        #eyes
-        img.putpixel((6, 3), eye_color)
-        img.putpixel((9, 3), eye_color)
-        # Stern straight mouth
-        img.putpixel((7, 5), mouth_col)
-        img.putpixel((8, 5), mouth_col)
-
-        #uniroform torso
-        for x in range(4, 12):
-            for y in range(6, 12):
-                img.putpixel((x, y), uniform)
-        
-        #arms
-        for y in range(6, 11):
-            img.putpixel((3,  y), uniform)
-            img.putpixel((12, y), uniform)
-
-        # Gold badge (two pixels on chest)
-        img.putpixel((7, 7), badge)
-        img.putpixel((8, 7), badge)
-
-        # Belt
-        for x in range(4, 12):
-            img.putpixel((x, 11), belt)
-
-    #frame 0: right leg forward
-    frame0 = new_tile()
-    draw_cop_base(frame0)
-    for x in range(6, 8):
-        for y in range(13, 16):
-            frame0.putpixel((x, y), uni_dark)
-        frame0.putpixel((x, 15), boots)
-    
-    for x in range(9, 11):
-        for y in range(11, 16):
-            frame0.putpixel((x, y), uni_dark)
-        frame0.putpixel((x, 15), boots)
-
-    # Frame 1: left leg forward
-    frame1 = new_tile()
-    draw_cop_base(frame1)
-    for x in range(6, 8):
-        for y in range(11, 16):
-            frame1.putpixel((x, y), uni_dark)
-        frame1.putpixel((x, 15), boots)
-    for x in range(9, 11):
-        for y in range(13, 16):
-            frame1.putpixel((x, y), uni_dark)
-        frame1.putpixel((x, 15), boots)
-
-    sheet.paste(frame0, (0,    0))
-    sheet.paste(frame1, (0, TILE))
-    return sheet
+    cash = {"g": (96, 184, 104), "G": (58, 132, 78), "l": (190, 236, 170)}
+    save(add_outline(draw_text_art([
+        "............",
+        ".gggggggggg.",
+        ".gGGGllGGGg.",
+        ".gGGlggllGg.",
+        ".gGGGllGGGg.",
+        ".gggggggggg.",
+        "............"], cash)), "items", "cash")
 
 
-def make_sword():
-    img = new_tile()
-    blade = (200, 200, 210)
-    blade_edge = (235, 235, 245)
-    guard      = (120,  90,  40)
-    handle     = ( 90,  60,  35)
+# ── City ground and trees ─────────────────────────────────────────────────────
 
-    for y in range(1, 10):
-        img.putpixel((7, y), blade)
-        img.putpixel((8, y), blade_edge)
-    img.putpixel((7, 0), blade_edge)
-    img.putpixel((8, 0), blade_edge)
-    for x in range(5, 11):
-        img.putpixel((x, 10), guard)
-    for y in range (11, 15):
-        img.putpixel((7, y), handle)
-        img.putpixel((8, y), handle)
-    
+def make_ground():
+    rng = random.Random(4)
+    grass, light, dark = (78, 138, 78), (94, 158, 84), (62, 116, 74)
+    for i in range(4):
+        img = speckled(grass, [(light, 12), (dark, 12)], rng)
+        for _ in range(3):                                # little blades
+            x, y = rng.randrange(1, 14), rng.randrange(2, 15)
+            for dx, dy, c in ((0, 0, dark), (-1, -1, light), (1, -1, light)):
+                img.putpixel((x + dx, y + dy), c + (255,))
+        if i == 3:                                        # flowers
+            for c in ((250, 226, 120), (240, 130, 140), (244, 240, 230)):
+                x, y = rng.randrange(2, 14), rng.randrange(2, 14)
+                img.putpixel((x, y), c + (255,))
+                img.putpixel((x, y + 1), dark + (255,))
+        save(img, "city", f"grass_{i}")
+
+    for i in range(3):
+        img = speckled((72, 70, 86), [((80, 78, 94), 14), ((64, 62, 78), 14)], rng)
+        if i == 2:                                        # a crack
+            x, y = 3, 4
+            for _ in range(9):
+                img.putpixel((x, y), (50, 48, 64, 255))
+                x, y = x + 1, max(0, min(15, y + rng.choice((-1, 0, 1, 1))))
+        save(img, "city", f"road_{i}")
+
+    for i in range(2):
+        img = speckled((178, 172, 170), [((188, 182, 178), 12), ((166, 160, 162), 12)], rng)
+        d = ImageDraw.Draw(img)
+        line = (150, 144, 150)
+        for y in (0, 8):
+            d.line((0, y, 15, y), fill=line)
+            d.line((0, y + 1, 15, y + 1), fill=(192, 188, 182))
+        d.line((0, 0, 0, 7), fill=line)
+        d.line((8, 8, 8, 15), fill=line)
+        if i == 1:
+            d.point([(4, 4), (5, 5), (6, 5), (12, 12)], fill=(140, 134, 142))
+        save(img, "city", f"sidewalk_{i}")
+
+    # The brick wall around the city
+    img = Image.new("RGBA", (TILE, TILE), (150, 84, 74, 255))
+    d = ImageDraw.Draw(img)
+    for row in range(4):
+        y = row * 4
+        d.line((0, y, 15, y), fill=(172, 102, 86))
+        d.line((0, y + 3, 15, y + 3), fill=(104, 58, 62))
+        for x in range(4 if row % 2 else 0, 16, 8):
+            d.line((x, y, x, y + 3), fill=(104, 58, 62))
+    save(img, "city", "border")
+
+
+def make_tree(colors, balls, seed):
+    """Leaves are overlapping balls, each lit from the top-left."""
+    rng = random.Random(seed)
+    img = blank(28, 36)
+    d = ImageDraw.Draw(img)
+    d.rectangle((12, 25, 15, 34), fill=(116, 78, 58))
+    d.line((12, 25, 12, 34), fill=(146, 102, 70))
+    d.line((15, 25, 15, 34), fill=(80, 52, 48))
+    d.point([(11, 34), (16, 34)], fill=(80, 52, 48))
+    for cx, cy, r in balls:
+        for y in range(max(1, cy - r), min(35, cy + r + 1)):
+            for x in range(max(1, cx - r), min(27, cx + r + 1)):
+                dx, dy = x - cx, y - cy
+                if dx * dx + dy * dy > r * r + 1:
+                    continue
+                light = (-dx - dy * 1.3) / (r * 1.6) + rng.uniform(-0.22, 0.22)
+                tone = 0 if light > 0.55 else 1 if light > 0 else 2 if light > -0.6 else 3
+                img.putpixel((x, y), colors[tone] + (255,))
+    return add_outline(img)
+
+
+def make_trees():
+    green = [(150, 200, 96), (88, 158, 82), (54, 118, 74), (36, 82, 66)]
+    autumn = [(250, 196, 92), (226, 136, 64), (180, 88, 62), (122, 56, 60)]
+    save(make_tree(green, [(8, 16, 7), (19, 16, 7), (14, 20, 8), (13, 9, 8)], 1), "city", "tree_0")
+    save(make_tree(autumn, [(9, 17, 7), (19, 15, 6), (15, 19, 7), (14, 10, 8)], 2), "city", "tree_1")
+
+
+# ── Building fronts ───────────────────────────────────────────────────────────
+# One 64x32 sheet per style:
+#   (0,0)  roof                  (0,16) wall, dark window   (16,16) wall, lit window
+#   (32,0) ground floor, 16x32   (48,0) door, 16x32
+
+def window(d, x, y, w, h, lit, frame):
+    """A window with its frame. Lit windows glow yellow."""
+    glass = (250, 214, 120) if lit else (74, 104, 140)
+    shine = (255, 244, 190) if lit else (130, 170, 196)
+    d.rectangle((x - 1, y - 1, x + w, y + h), fill=frame)
+    d.rectangle((x, y, x + w - 1, y + h - 1), fill=glass)
+    d.line((x, y, x + w - 2, y), fill=shine)
+    d.line((x, y, x, y + h - 2), fill=shine)
+
+
+def make_wall(color, pattern, w, h, rng):
+    """A plain piece of wall: brick, panel, concrete or wood."""
+    img = Image.new("RGBA", (w, h), color + (255,))
+    d = ImageDraw.Draw(img)
+    dark, light = shade(color, -0.25), shade(color, 0.14)
+    if pattern == "brick":
+        for row in range(h // 4):
+            y = row * 4
+            d.line((0, y + 3, w, y + 3), fill=dark)
+            for x in range(4 if row % 2 else 0, w, 8):
+                d.line((x, y, x, y + 3), fill=dark)
+    elif pattern == "panel":
+        d.line((0, 0, w, 0), fill=light)
+        d.line((0, h - 1, w, h - 1), fill=dark)
+        d.line((0, 0, 0, h), fill=dark)
+    elif pattern == "concrete":
+        for _ in range(w * h // 12):
+            img.putpixel((rng.randrange(w), rng.randrange(h)),
+                         rng.choice((dark, light)) + (255,))
+        d.rectangle((0, h - 2, w, h - 1), fill=dark)
+    elif pattern == "wood":
+        for y in range(0, h, 4):
+            d.line((0, y, w, y), fill=light)
+            d.line((0, y + 3, w, y + 3), fill=dark)
     return img
 
-def make_gun():
-    img  = new_tile()
-    metal = (80, 82, 88)
-    metal_dark = (55,  57,  62)
-    metal_light = (120,122, 130)
-    grip = (70,  48,  30)
-    grip_dark = (50,  32,  18)
-    trigger = (90, 90, 95)
-    barrel_tip = (50, 50, 55)
 
-    #barrel
-    for x in range(4, 14):
-        img.putpixel((x, 5), metal_light)
-        img.putpixel((x, 6), metal)
-        img.putpixel((x, 7), metal_dark)
+def make_building(name, wall, pattern, roof, trim, front, door):
+    rng = random.Random(name)
+    sheet = blank(64, 32)
+    sheet.paste(speckled(roof, [(shade(roof, 0.08), 12), (shade(roof, -0.12), 12)], rng), (0, 0))
 
-    #muzzle
-    for y in range(5, 8):
-        img.putpixel((14, y), barrel_tip)
-        img.putpixel((15, y), barrel_tip)
-    
-    #slide
-    for x in range(5, 13):
-        img.putpixel((x, 4), metal)
-        img.putpixel((x, 8), metal_dark)
+    # Upper floor, once with dark and once with lit windows
+    for i, lit in enumerate((False, True)):
+        img = make_wall(wall, pattern, 16, 16, rng)
+        d = ImageDraw.Draw(img)
+        if front == "glass":
+            window(d, 2, 3, 13, 9, lit, trim)
+            d.line((8, 3, 8, 11), fill=trim)
+        elif front == "slits":
+            window(d, 3, 3, 3, 9, lit, trim)
+            window(d, 10, 3, 3, 9, False, trim)
+        else:
+            window(d, 4, 3, 8, 9, lit, trim)
+            d.line((8, 3, 8, 11), fill=trim)
+            d.line((4, 7, 11, 7), fill=trim)
+            d.line((2, 13, 13, 13), fill=shade(trim, 0.3))
+            d.line((2, 14, 13, 14), fill=shade(wall, -0.25))
+        sheet.paste(img, (i * 16, 16))
 
-    # Body
-    for x in range(5, 10):
-        for y in range(5, 10):
-            img.putpixel((x, y), metal)
-        img.putpixel((8, 4), metal_light)
-        img.putpixel((9, 4), metal_light)
-    
-    #trigger guard>
-    for (x,y) in [(6,9),(7,9),(8,9),(5,10),(9,10),(5,11),(9,11),(6,12),(7,12),(8,12)]:
-        img.putpixel((x, y), metal_dark)
-    img.putpixel((7, 10), trigger)
-    img.putpixel((7, 11), trigger)
+    # Ground floor
+    img = make_wall(wall, pattern, 16, 32, rng)
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 29, 15, 31), fill=shade(wall, -0.45))
+    if front == "shop":
+        window(d, 1, 12, 14, 14, True, trim)
+        goods = ((220, 80, 70), (90, 160, 90), (90, 120, 200), (236, 160, 60))
+        for k, c in enumerate(goods):
+            d.rectangle((2 + k * 3, 21, 3 + k * 3, 24), fill=c)
+        d.line((1, 25, 14, 25), fill=(150, 100, 60))
+    elif front == "glass":
+        window(d, 1, 8, 14, 20, False, trim)
+        d.line((8, 8, 8, 27), fill=trim)
+        d.line((10, 13, 13, 10), fill=(190, 216, 226))
+    elif front == "boarded":
+        window(d, 3, 11, 10, 12, False, trim)
+        for y in (12, 17, 21):
+            d.rectangle((2, y, 13, y + 1), fill=(156, 112, 72))
+            d.point([(3, y), (12, y)], fill=(70, 50, 50))
+    elif front == "slits":
+        window(d, 3, 10, 3, 15, False, trim)
+        window(d, 10, 10, 3, 15, False, trim)
+    else:                                                 # home with flowers
+        window(d, 4, 11, 8, 12, True, trim)
+        d.line((8, 11, 8, 22), fill=trim)
+        d.line((4, 16, 11, 16), fill=trim)
+        d.rectangle((3, 25, 12, 26), fill=(120, 76, 56))
+        d.point([(4, 24), (7, 24), (10, 24)], fill=(236, 110, 120))
+        d.point([(5, 24), (8, 24), (11, 24)], fill=(90, 160, 90))
+    sheet.paste(img, (32, 0))
 
-    #grip
-    for x in range(4, 9):
-        for y in range(9, 15):
-            c = grip_dark if (x+y) % 3 == 0 else grip # no ===
-            img.putpixel((x, y), c) # cz c == 0 else grip_dark
-    for x in range(4, 9):
-        img.putpixel((x, 15), grip_dark)
-    return img
+    # Door
+    img = make_wall(wall, pattern, 16, 32, rng)
+    d = ImageDraw.Draw(img)
+    d.rectangle((1, 6, 14, 31), fill=trim)
+    d.rectangle((3, 8, 12, 30), fill=door)
+    d.line((3, 8, 3, 30), fill=shade(door, 0.25))
+    d.line((12, 8, 12, 30), fill=shade(door, -0.3))
+    if front in ("shop", "glass"):
+        d.rectangle((5, 10, 10, 24), fill=(74, 104, 140))
+        d.line((5, 10, 5, 23), fill=(150, 186, 206))
+    else:
+        d.rectangle((5, 10, 10, 16), fill=shade(door, -0.25))
+        d.rectangle((5, 19, 10, 27), fill=shade(door, -0.25))
+    d.point([(11, 18), (11, 19)], fill=(250, 214, 120))
+    d.line((1, 31, 14, 31), fill=(150, 144, 150))
+    sheet.paste(img, (48, 0))
+    save(sheet, "city", f"building_{name}")
+
+
+def make_buildings():
+    cream = (236, 222, 190)
+    make_building("flat", (172, 84, 70), "brick", (104, 92, 104), cream, "home", (70, 110, 104))
+    make_building("diner", (96, 160, 168), "wood", (188, 92, 84), (244, 236, 214), "shop", (206, 70, 66))
+    make_building("office", (92, 112, 146), "panel", (96, 104, 126), (52, 60, 88), "glass", (60, 72, 104))
+    make_building("shop", (226, 190, 130), "wood", (150, 100, 82), (120, 70, 58), "shop", (120, 70, 58))
+    make_building("tenement", (150, 124, 96), "brick", (92, 80, 80), (92, 70, 62), "boarded", (104, 70, 54))
+    make_building("brutalist", (136, 134, 142), "concrete", (112, 110, 120), (70, 68, 82), "slits", (66, 62, 76))
+
+    img = blank(18, 16)                                   # rooftop air conditioner
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, 17, 15), fill=OUTLINE)
+    d.rectangle((1, 1, 16, 9), fill=(196, 200, 206))
+    d.rectangle((1, 10, 16, 14), fill=(136, 140, 154))
+    d.ellipse((5, 2, 12, 8), fill=(86, 90, 108))
+    d.line((6, 5, 11, 5), fill=(196, 200, 206))
+    d.line((3, 12, 14, 12), fill=(96, 100, 116))
+    save(img, "city", "roof_ac")
+
+    img = blank(20, 14)                                   # skylight
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, 19, 13), fill=OUTLINE)
+    d.rectangle((1, 1, 18, 12), fill=(206, 204, 200))
+    window(d, 3, 3, 6, 8, True, (120, 118, 126))
+    window(d, 11, 3, 6, 8, True, (120, 118, 126))
+    save(img, "city", "roof_skylight")
 
 
 def main():
-    os.makedirs(OUT_DIR, exist_ok=True)
-    assets = {
-        "tile_grass.png":          make_grass(),
-        "tile_road.png":           make_road(),
-        "tile_sidewalk.png":       make_sidewalk(),
-        "tile_building.png":       make_building(),
-        "tile_tree.png":           make_tree(),
-        "player.png":              make_person_sheet(),
-        "sword.png":               make_sword(),
-        "gun.png":                 make_gun(),
-        # NPC colour variants — all now have faces
-        "npc_0.png": make_person_sheet(jacket=(150,60,60),  hair=(20,20,20)),
-        "npc_1.png": make_person_sheet(jacket=(70,110,150), hair=(80,60,40)),
-        "npc_2.png": make_person_sheet(jacket=(150,140,60), hair=(60,30,10)),
-        "npc_4.png": make_person_sheet(jacket=(80,120,80),  hair=(30,25,20)),
-        "cop.png":   make_cop_sheet(),
-    }
+    from assets_rooms import make_rooms
+    for char in EVERYONE:
+        save(make_character_sheet(char["look"]), "characters", char["id"])
+    make_items()
+    make_ground()
+    make_trees()
+    make_buildings()
+    make_rooms()
+    print(f"Done! All art was written to {OUT_DIR}")
 
-    for filename, img in assets.items():
-        path = os.path.join(OUT_DIR, filename)
-        img.save(path)
-        print(f"Wrote {path}")
-            
+
 if __name__ == "__main__":
     main()
-
-
-
-"""
-def make_player_one():
-    new = new
-    return new
-
-def make_player_two():
-    new = new
-    return new """

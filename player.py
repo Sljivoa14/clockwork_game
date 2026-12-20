@@ -1,248 +1,262 @@
 """
 player.py
 ---------
-Player: movement, sword attack, gun + bullets, health tracking.
+The player: keyboard movement with sprinting, the knife, the gun, health,
+money, XP and jobs. Walking physics come from actor.py.
 """
 
-from math import hypot
+import math
 
 import pygame
-from settings import (
-    TILE_SIZE, PLAYER_SPEED, FPS,
-    ATTACK_DURATION, ATTACK_COOLDOWN, ATTACK_REACH_MELEE,
-    PLAYER_MAX_HP, XP_TO_LEVEL, JOB_COOLDOWN, ILLEGAL_JOB_COOLDOWN,
-)
 
+from actor import Actor
 from bullet import Bullet
+from settings import (
+    FPS, INK, PLAYER_SPEED, SPRINT_MULTIPLIER, STAMINA_DRAIN, STAMINA_REGEN,
+    ATTACK_DURATION, ATTACK_COOLDOWN, ATTACK_REACH_MELEE, GUN_COOLDOWN,
+    GUN_RECOIL, XP_TO_LEVEL, JOB_COOLDOWN, ILLEGAL_JOB_COOLDOWN,
+)
+from sprites import load_image, blit_rotated
 
-GUN_COOLDOWN = 0.25
+# For every direction you can face: which way that is, and the angle to
+# turn a weapon picture by (the pictures point to the right).
+DIRECTIONS = {
+    "right": ((1, 0), 0),
+    "up":    ((0, -1), 90),
+    "left":  ((-1, 0), 180),
+    "down":  ((0, 1), -90),
+}
 
-class Player:
-    def __init__(self, x, y):
-        self.x = float(x)
-        self.y = float(y)
 
-        # --- Sprites ---
-        sheet = pygame.image.load("assets/player.png").convert_alpha()
-        self.frames = {
-            "stand": sheet.subsurface(pygame.Rect(0, 0,         TILE_SIZE, TILE_SIZE)),
-            "walk":  sheet.subsurface(pygame.Rect(0, TILE_SIZE, TILE_SIZE, TILE_SIZE)),
-        }
+class Player(Actor):
+    def __init__(self, x, y, character):
+        super().__init__(x, y, character["id"])
+        self.character = character
+        self.skin = character["look"]["skin"]
+        bare = character["look"].get("sleeves") == "short"
+        self.sleeve = self.skin if bare else character["look"]["jacket"]
 
-        raw_gun = pygame.image.load("assets/gun.png").convert_alpha()
-        self.gun_image = pygame.transform.scale(raw_gun, (8, 8))
-        self.sword_image = pygame.image.load("assets/sword.png").convert_alpha()
+        # --- Health and stamina ---
+        self.max_hp = self.hp = character["hp"]
+        self.max_stamina = self.stamina = character["stamina"]
+        self.exhausted = False     # True after running out, until half recovered
+        self.sprinting = False
 
-        # --- State ---
-        self.facing      = "right"
-        self.facing_left = False
-        self.current_frame = "stand"
-        self.anim_timer    = 0.0
-        self.anim_speed    = 0.12
-
-        # --- Health ---
-        self.hp     = PLAYER_MAX_HP
-        self.max_hp = PLAYER_MAX_HP
-        self.alive  = True
-
-        # --- Weapons ---
-        # weapon: "sword" or "gun"
-
-        self.weapon = "sword"
-
-        # Sword timers
-        self.attack_timer          = 0.0
+        # --- Weapons: None (hands free), "knife" or "gun" ---
+        self.weapon = None
+        self.attack_timer = 0.0
         self.attack_cooldown_timer = 0.0
         self.hit_this_swing = []   # NPCs already hit by the current swing
-
-        # Gun timers + bullet list
         self.gun_cooldown_timer = 0.0
-        self.bullets = []          # list of Bullet objects owned by the player
+        self.bullets = []
 
-        self.money  = 0
+        # --- Progress ---
+        self.money = 50
         self.xp = 0
         self.level = 1
-        self.xp_to_next_level = XP_TO_LEVEL        
-        self.job_cooldown_timer = 0.0    # ── Properties ────────────────────────────────────────────────────────────
+        self.xp_to_next_level = XP_TO_LEVEL
+        self.job_cooldown_timer = 0.0
+        self.rest_cooldown_timer = 0.0
 
-    @property
-    def width(self):  return TILE_SIZE
+    # ── Input & update ────────────────────────────────────────────────────────
 
-    @property
-    def height(self): return TILE_SIZE
+    def handle_input(self, keys, dt, world):
+        dx = dy = 0
+        if keys[pygame.K_LEFT]  or keys[pygame.K_a]: dx -= 1
+        if keys[pygame.K_RIGHT] or keys[pygame.K_d]: dx += 1
+        if keys[pygame.K_UP]    or keys[pygame.K_w]: dy -= 1
+        if keys[pygame.K_DOWN]  or keys[pygame.K_s]: dy += 1
+        moving = dx != 0 or dy != 0
+
+        # Walking diagonally keeps the direction you already had
+        if dx and not dy:
+            self.facing = "right" if dx > 0 else "left"
+        elif dy and not dx:
+            self.facing = "down" if dy > 0 else "up"
+        elif moving:
+            kept = {"right": dx > 0, "left": dx < 0, "down": dy > 0, "up": dy < 0}
+            if not kept[self.facing]:
+                self.facing = "right" if dx > 0 else "left"
+
+        wants_sprint = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
+        self._update_stamina(moving and wants_sprint, dt)
+
+        speed = PLAYER_SPEED * FPS * self.character["speed"]
+        if self.sprinting:
+            speed *= SPRINT_MULTIPLIER
+        if self.attack_timer > 0:
+            speed *= 0.5                       # you can't run and stab
+        length = math.hypot(dx, dy) or 1       # diagonals aren't faster
+        self.steer(dx / length * speed, dy / length * speed, dt)
+        self.move(dt, world)
+
+        self.attack_timer = max(0, self.attack_timer - dt)
+        self.attack_cooldown_timer = max(0, self.attack_cooldown_timer - dt)
+        self.gun_cooldown_timer = max(0, self.gun_cooldown_timer - dt)
+        self.job_cooldown_timer = max(0, self.job_cooldown_timer - dt)
+        self.rest_cooldown_timer = max(0, self.rest_cooldown_timer - dt)
+
+        for bullet in self.bullets:
+            bullet.update(dt, world)
+        self.bullets = [b for b in self.bullets if b.alive]
+
+    def _update_stamina(self, wants_sprint, dt):
+        self.sprinting = wants_sprint and not self.exhausted
+        if self.sprinting:
+            self.stamina = max(0, self.stamina - STAMINA_DRAIN * dt)
+            if self.stamina == 0:
+                self.exhausted = True
+        else:
+            self.stamina = min(self.max_stamina, self.stamina + STAMINA_REGEN * dt)
+            if self.stamina >= self.max_stamina / 2:
+                self.exhausted = False
+
+    # ── Fighting ──────────────────────────────────────────────────────────────
 
     @property
     def is_attacking(self):
-        return self.weapon == "sword" and self.attack_timer > 0
+        return self.weapon == "knife" and self.attack_timer > 0
 
-    def get_rect(self):
-        return pygame.Rect(int(self.x), int(self.y), self.width, self.height)
-
-    def center(self):
-        return (self.x + self.width / 2, self.y + self.height / 2)
-
-    # ── Input & update ─────────────────────────────────────────────────────────
-
-    def handle_input(self, keys, dt, world):
-        dx = dy = 0.0
-        if keys[pygame.K_LEFT]  or keys[pygame.K_a]: dx -= PLAYER_SPEED
-        if keys[pygame.K_RIGHT] or keys[pygame.K_d]: dx += PLAYER_SPEED
-        if keys[pygame.K_UP]    or keys[pygame.K_w]: dy -= PLAYER_SPEED
-        if keys[pygame.K_DOWN]  or keys[pygame.K_s]: dy += PLAYER_SPEED
-
-        moving = dx != 0 or dy != 0
-        if moving:
-            distance = hypot(dx, dy)
-            scale = PLAYER_SPEED * FPS * dt / distance
-            dx *= scale
-            dy *= scale
-
-        # Update facing
-        if dx < 0:   self.facing = "left";  self.facing_left = True
-        elif dx > 0: self.facing = "right"; self.facing_left = False
-        elif dy < 0: self.facing = "up"
-        elif dy > 0: self.facing = "down"
-
-        # Weapon switch: 1 = sword, 2 = gun
-        if keys[pygame.K_1]: self.weapon = "sword"
-        if keys[pygame.K_2]: self.weapon = "gun"
-
-        # Move X
-        if dx != 0:
-            r = pygame.Rect(int(self.x + dx), int(self.y), self.width, self.height)
-            if not world.rect_collides(r): self.x += dx
-
-        # Move Y
-        if dy != 0:
-            r = pygame.Rect(int(self.x), int(self.y + dy), self.width, self.height)
-            if not world.rect_collides(r): self.y += dy
-
-        self._update_animation(dt, moving)
-
-        # Tick attack timers
-        if self.attack_timer > 0:          self.attack_timer          -= dt
-        if self.attack_cooldown_timer > 0: self.attack_cooldown_timer -= dt
-        if self.gun_cooldown_timer > 0:    self.gun_cooldown_timer    -= dt
-        if self.job_cooldown_timer > 0:    self.job_cooldown_timer   -= dt
-
-        # Update bullets
-        for b in self.bullets:
-            b.update(dt, world)
-        self.bullets = [b for b in self.bullets if b.alive]
+    def switch_weapon(self, weapon):
+        if weapon != self.weapon:
+            self.weapon = weapon
+            self.attack_timer = 0
 
     def try_attack(self):
-        """SPACE — sword swing. Returns True if the swing started."""
-        if self.weapon != "sword":
+        """SPACE: stab. Draws the knife first if needed."""
+        self.switch_weapon("knife")
+        if self.attack_cooldown_timer > 0:
             return False
-        if self.attack_cooldown_timer <= 0:
-            self.attack_timer          = ATTACK_DURATION
-            self.attack_cooldown_timer = ATTACK_COOLDOWN
-            self.hit_this_swing = []   # new swing: everyone can be hit again
-            return True
-        return False
+        self.attack_timer = ATTACK_DURATION
+        self.attack_cooldown_timer = ATTACK_COOLDOWN
+        self.hit_this_swing = []   # new swing: everyone can be hit again
+        (dir_x, dir_y), _ = DIRECTIONS[self.facing]
+        self.push(dir_x, dir_y, 60)            # a small lunge forward
+        return True
 
     def try_shoot(self):
-        """F or left-click — fire a bullet. Returns the Bullet or None."""
-        if self.weapon != "gun":
+        """F: shoot. Draws the gun first if needed. Returns the bullet or None."""
+        self.switch_weapon("gun")
+        if self.gun_cooldown_timer > 0:
             return None
-        if self.gun_cooldown_timer <= 0:
-            cx, cy = self.center()
-            b = Bullet(cx, cy, self.facing)
-            self.bullets.append(b)
-            self.gun_cooldown_timer = GUN_COOLDOWN
-            return b
-        return None
+        self.gun_cooldown_timer = GUN_COOLDOWN
+        (dir_x, dir_y), _ = DIRECTIONS[self.facing]
+        bullet = Bullet(self.get_rect().center, (dir_x, dir_y), self.muzzle())
+        self.bullets.append(bullet)
+        self.push(-dir_x, -dir_y, GUN_RECOIL)
+        return bullet
+
+    def get_attack_rect(self):
+        """The area the knife reaches, starting at your feet."""
+        feet_x, feet_y = math.floor(self.x), math.floor(self.y)
+        reach = ATTACK_REACH_MELEE
+        if self.facing == "right":
+            return pygame.Rect(feet_x, feet_y - 11, reach + 5, 16)
+        if self.facing == "left":
+            return pygame.Rect(feet_x - reach - 5, feet_y - 11, reach + 5, 16)
+        if self.facing == "up":
+            return pygame.Rect(feet_x - 8, feet_y - 11 - reach, 16, reach + 8)
+        return pygame.Rect(feet_x - 8, feet_y - 4, 16, reach + 4)
 
     def take_damage(self, amount):
         self.hp = max(0, self.hp - amount)
+        self.hit_flash_timer = 0.12
         if self.hp == 0:
             self.alive = False
+
+    # ── Progress ──────────────────────────────────────────────────────────────
 
     def earn_money(self, amount):
         self.money += amount
 
     def earn_xp(self, amount):
+        """Returns True if you gained a level."""
+        old_level = self.level
         self.xp += amount
         # Level up, and carry the leftover XP into the next level
         while self.xp >= self.xp_to_next_level:
             self.xp -= self.xp_to_next_level
             self.level += 1
-
-    def get_attack_rect(self):
-        rect = self.get_rect()
-        if self.facing == "left":
-            return pygame.Rect(rect.left - ATTACK_REACH_MELEE, rect.top,
-                               ATTACK_REACH_MELEE + rect.w // 2, rect.h)
-        elif self.facing == "right":
-            return pygame.Rect(rect.right - rect.w // 2, rect.top,
-                               ATTACK_REACH_MELEE + rect.w // 2, rect.h)
-        elif self.facing == "up":
-            return pygame.Rect(rect.left, rect.top - ATTACK_REACH_MELEE,
-                               rect.w, ATTACK_REACH_MELEE + rect.h // 2)
-        else:
-            return pygame.Rect(rect.left, rect.bottom - rect.h // 2,
-                               rect.w, ATTACK_REACH_MELEE + rect.h // 2)
+        return self.level > old_level
 
     def can_do_job(self):
         return self.job_cooldown_timer <= 0
 
     def do_job(self, job):
-        self.earn_money(job["pay"])
-        self.earn_xp(job["xp"])
-        if job["type"] == "illegal":
-            self.job_cooldown_timer = ILLEGAL_JOB_COOLDOWN # 15 mins
+        illegal = job["type"] == "illegal"
+        self.job_cooldown_timer = ILLEGAL_JOB_COOLDOWN if illegal else JOB_COOLDOWN
+
+    # ── Drawing ───────────────────────────────────────────────────────────────
+
+    def _hand_pose(self):
+        """
+        Where the weapon hand is (measured from the feet) and how the weapon
+        is turned. Returns (shoulder, hand, angle).
+        """
+        (dir_x, dir_y), angle = DIRECTIONS[self.facing]
+        shoulder = {"right": (-1, -11), "left": (0, -11),
+                    "down": (-6, -11), "up": (5, -11)}[self.facing]
+
+        if self.weapon == "gun":
+            hand = {"right": (7, -11), "left": (-8, -11),
+                    "down": (-5, -5), "up": (7, -14)}[self.facing]
+            # Recoil: right after a shot the gun kicks back and up
+            kick = max(0, self.gun_cooldown_timer / GUN_COOLDOWN - 0.5) * 2
+            hand = (hand[0] - dir_x * 3 * kick, hand[1] - dir_y * 3 * kick)
+            tilt = {"right": 22, "left": -22}.get(self.facing, 0)
+            return shoulder, hand, angle + tilt * kick
+
+        hand = {"right": (3, -6), "left": (-4, -6),
+                "down": (-7, -5), "up": (6, -8)}[self.facing]
+        side = -1 if self.facing in ("left", "up") else 1
+        if self.attack_timer <= 0:
+            return shoulder, hand, angle + 15 * side
+        # Stab: the hand shoots forward and comes back, the blade sweeps
+        progress = 1 - self.attack_timer / ATTACK_DURATION
+        thrust = math.sin(progress * math.pi) * 6
+        lift = 5 if dir_x else 0
+        hand = (hand[0] + dir_x * thrust, hand[1] + dir_y * thrust - lift * math.sin(progress * math.pi))
+        if self.facing == "down":
+            hand = (hand[0] + thrust * 0.5, hand[1])
+        sweep = 65 - 110 * progress
+        return shoulder, hand, angle + sweep * side
+
+    def muzzle(self):
+        """Where bullets and the muzzle flash appear, in the world."""
+        (dir_x, dir_y), _ = DIRECTIONS[self.facing]
+        _, hand, _ = self._hand_pose()
+        lift = 3 if dir_x else 0               # the barrel sits above the grip
+        return self.x + hand[0] + dir_x * 10, self.y + hand[1] + dir_y * 10 - lift
+
+    def _draw_weapon_arm(self, surface, sx, sy):
+        shoulder, hand, angle = self._hand_pose()
+        start = (sx + shoulder[0], sy + shoulder[1])
+        end = (round(sx + hand[0]), round(sy + hand[1]))
+        # The arm: a thick dark line with a thinner colored line on top
+        pygame.draw.line(surface, INK, start, end, 5)
+        pygame.draw.line(surface, self.sleeve, start, end, 3)
+        pygame.draw.rect(surface, INK, (end[0] - 2, end[1] - 2, 5, 5))
+
+        if self.weapon == "knife":
+            image, pivot = load_image("items", "knife"), (2.5, 2)
+        elif self.facing in ("left", "right"):
+            image, pivot = load_image("items", "pistol"), (2.5, 6)
         else:
-            self.job_cooldown_timer = JOB_COOLDOWN # 1 hour
+            image, pivot = load_image("items", "pistol_top"), (2, 2)
+        if self.facing == "left":              # mirror it, so it isn't upside down
+            image = pygame.transform.flip(image, False, True)
+            pivot = (pivot[0], image.get_height() - pivot[1])
+        blit_rotated(surface, image, end, pivot, angle)
+        # The fingers go around the handle
+        pygame.draw.rect(surface, self.skin, (end[0] - 1, end[1] - 1, 3, 3))
 
-    # ── Animation ──────────────────────────────────────────────────────────────
-
-    def _update_animation(self, dt, moving):
-        if not moving:
-            self.current_frame = "stand"
-            self.anim_timer = 0.0
-            return
-        self.anim_timer += dt
-
-        if self.anim_timer >= self.anim_speed:
-            self.anim_timer    = 0.0
-            self.current_frame = "walk" if self.current_frame == "stand" else "stand"
-
-    # ── Drawing ────────────────────────────────────────────────────────────────
-    def draw (self, surface, camera_x, camera_y):
-        img =  self.frames[self.current_frame]
-        if self.facing_left:
-            img = pygame.transform.flip (img, True, False)
-
-        sx = self.x - camera_x
-        sy = self.y - camera_y
-        surface.blit(img, (sx, sy))
-
-        if self.is_attacking:
-            self._draw_sword(surface, sx, sy)
-        elif self.weapon == "gun":
-            self._draw_gun(surface, sx, sy)
-
-        for b in self.bullets:
-            b.draw(surface, camera_x, camera_y)
-
-    def _draw_sword(self, surface, sx, sy):
-        sword = self.sword_image
-        offsets = {
-            "up":    (pygame.transform.rotate(sword,   0), (sx,            sy - TILE_SIZE)),
-            "down":  (pygame.transform.rotate(sword, 180), (sx,            sy + TILE_SIZE)),
-            "left":  (pygame.transform.rotate(sword,  90), (sx - TILE_SIZE, sy)),
-            "right": (pygame.transform.rotate(sword, -90), (sx + TILE_SIZE, sy)),
-        }
-        rotated, pos = offsets[self.facing]
-        surface.blit(rotated, pos)
-
-    def _draw_gun(self, surface, sx, sy):
-        gun = self.gun_image
-        offsets = {
-            "up":    (pygame.transform.rotate(gun,   90), (sx,                    sy - TILE_SIZE // 2)),
-            "down":  (pygame.transform.rotate(gun,  -90), (sx,                    sy + TILE_SIZE // 2)),
-            "left":  (pygame.transform.flip(gun, True, False), (sx - TILE_SIZE,   sy)),
-            "right": (gun,                                      (sx + TILE_SIZE // 2, sy)),
-        }
-        rotated, pos = offsets[self.facing]
-        surface.blit(rotated, pos)
+    def draw(self, surface, camera_x, camera_y):
+        sx, sy = round(self.x - camera_x), round(self.y - camera_y)
+        self.draw_shadow(surface, sx, sy)
+        armed = self.weapon is not None
+        # Facing away from us, the weapon is behind the body
+        if armed and self.facing == "up":
+            self._draw_weapon_arm(surface, sx, sy)
+        surface.blit(self.current_frame(armed), (sx - 8, sy - 22))
+        if armed and self.facing != "up":
+            self._draw_weapon_arm(surface, sx, sy)
