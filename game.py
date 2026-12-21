@@ -39,11 +39,13 @@ from crime import Crime
 from data.clubs import CLUBS
 from data.countries import COUNTRIES, CITIES, TRAVEL_MODES, travel_options, travel_price, country_of
 from data.economy import (
-    ITEMS, ITEM_ORDER, PRODUCTS, PRODUCT_ORDER, DEALING, FOOD, OFFICE_SHIFT, WAREHOUSE_SHIFT,
+    ITEMS, ITEM_ORDER, PRODUCTS, PRODUCT_ORDER, DEALING, FOOD, JOBS, WORK_HOURS, STREAK_BONUS, STREAK_MAX,
     TIFO_HOURS, HOSPITAL_PRICE, HOSPITAL_BILL, HOTEL_PRICE, FINE_PER_STAR, TICKET_PRICE,
     REPAIR_PRICE, CAR_PRICES, REP,
 )
+from data.missions import FAIL_REASONS
 from data.stadium import NO_FIGHTING, STEWARD_FINE_CHANCE
+from data.territory import MEETUPS
 from data.weapons import WEAPONS, WEAPON_ORDER
 from effects import Effects
 from interior import Interior
@@ -59,7 +61,7 @@ from player import Player
 from population import Population
 from savegame import write_save
 from settings import (
-    FPS, MAX_DT, TILE_SIZE, RENDER_WIDTH, RENDER_HEIGHT, CAMERA_SMOOTHNESS,
+    FPS, TILE_SIZE, RENDER_WIDTH, RENDER_HEIGHT, CAMERA_SMOOTHNESS, CAR_LOOK_AHEAD,
     PANIC_RANGE, COP_LEAVE_DISTANCE, COP_FOLLOW_STEPS, COP_SPEED, RIOT_STARS,
     CAR_HIT_DAMAGE, CAR_ENTER_REACH, STADIUM_OPENS, STADIUM_CLOSES, KICKOFF, MATCH_LENGTH,
     CHANT_COOLDOWN, INK, CREAM, GOLD, GREEN, RED, BLUE, ORANGE, MUTED,
@@ -78,7 +80,7 @@ PERSONAL_SPACE = 10         # pixels people keep between each other
 CAR_SEATS = 3               # friends that fit in a car with you
 CYAN = (110, 230, 230)      # the waypoint you set on the map
 SOUND_RANGE = 260           # pixels: fights farther away than this are silent
-TARGET_NAMES = {"fanshop": "FAN SHOP", "pub": "PUB", "office": "OFFICE", "supplier": "ROOMS",
+TARGET_NAMES = {"fanshop": "FAN SHOP", "pub": "PUB", "work": "YOUR JOB", "supplier": "ROOMS",
                 "gearshop": "GEAR SHOP", "stadium": "STADIUM", "station": "STATION"}
 
 
@@ -106,6 +108,7 @@ class Game:
         self.crew = []                  # friends who follow you
         self.followers = []             # cops on their way through a door
         self.message, self.message_timer = "", 0.0
+        self.banner = None              # big "MISSION PASSED / FAILED" text: [text, sub, color, seconds]
         self.popups = []                # messages that stop the game, shown after drawing
         self.darkness = 1.0             # 1 = black screen, 0 = clear
         self.after_fade = None          # what to do once the screen is black
@@ -118,6 +121,7 @@ class Game:
         self.attended = None            # the day you were in the stadium during your match
         self.quit_to_menu = False
         self.cam_x = self.cam_y = 0.0
+        self.cam_hold = [0, 0]                # see draw()
         self.view_x = self.view_y = 0        # the camera of the last drawn frame (for the mouse)
         self.hitstop = 0.0              # > 0: the world freezes for a moment (a heavy hit)
         self.waypoint = None            # (x, y, label) set on the map
@@ -150,6 +154,7 @@ class Game:
         self.cam_x, self.cam_y = 0, 0
 
         home = self.home_building()
+        self.job_building()
         if home and save["car"] and self.city.home_car_spot:
             x, y, angle = self.city.home_car_spot
             car = Vehicle(save["car"]["kind"], x, y, angle, save["car"]["color"])
@@ -167,6 +172,15 @@ class Game:
             friend.x, friend.y = self.player.x + self.rng.uniform(-8, 8), self.player.y + 6
             self.scene.npcs.append(friend)
         self.cam_x, self.cam_y = self.camera_goal()
+
+    def job_building(self):
+        """Where you work (only in your home city), or None."""
+        if self.city.city_id != self.save["home_city"]:
+            return None
+        building = self.city.job_building(self.character["job"])
+        if building:
+            building["job"] = True
+        return building
 
     def home_building(self):
         """Your apartment, if you are in your home city."""
@@ -268,15 +282,25 @@ class Game:
         car = self.player.in_car
         return (car.x, car.y) if car else (self.player.x, self.player.y)
 
+    def camera_limits(self):
+        """The smallest and biggest camera x and y that stay on the map."""
+        def limits(view, size):
+            if size < view:                      # small room: center the room
+                return (size - view) / 2, (size - view) / 2
+            return 0, size - view
+        return limits(RENDER_WIDTH, self.scene.pixel_width()), limits(RENDER_HEIGHT, self.scene.pixel_height())
+
     def camera_goal(self):
         """The camera position that centers the player, but stays on the map."""
-        def along(position, view, size):
-            if size < view:                      # small room: center the room
-                return (size - view) / 2
-            return max(0, min(position - view / 2, size - view))
         x, y = self.player_point()
-        return (along(x, RENDER_WIDTH, self.scene.pixel_width()),
-                along(y - 8, RENDER_HEIGHT, self.scene.pixel_height()))
+        car = self.player.in_car
+        if car:
+            # Look ahead where you're driving, so you see what is coming
+            x += max(-CAR_LOOK_AHEAD, min(CAR_LOOK_AHEAD, car.vx * 0.4))
+            y += max(-CAR_LOOK_AHEAD * 0.7, min(CAR_LOOK_AHEAD * 0.7, car.vy * 0.4))
+        (x_lo, x_hi), (y_lo, y_hi) = self.camera_limits()
+        return (max(x_lo, min(x - RENDER_WIDTH / 2, x_hi)),
+                max(y_lo, min(y - 8 - RENDER_HEIGHT / 2, y_hi)))
 
     def say(self, message):
         self.message, self.message_timer = message, MESSAGE_TIME
@@ -365,7 +389,7 @@ class Game:
         """Plays until you go back to the menu. Returns "menu"."""
         while not self.quit_to_menu:
             # Cap dt so a lag spike can't make everything jump
-            dt = min(self.display.clock.tick(FPS) / 1000, MAX_DT)
+            dt = self.display.frame()
             self.time += dt
             self.handle_events()
             if self.quit_to_menu:
@@ -498,11 +522,16 @@ class Game:
         player, scene = self.player, self.scene
         self.scene_time += dt
         self.message_timer = max(0, self.message_timer - dt)
+        if self.banner:
+            self.banner[3] -= dt
+            if self.banner[3] <= 0:
+                self.banner = None
         self.hurt = max(0, self.hurt - dt * 2)
         self.chant_timer = max(0, self.chant_timer - dt)
         self.clock.update(dt)
         self.lights.update(dt)
         self.update_matches(dt)
+        self.check_matchday_mission()
 
         if player.alive:
             if player.in_car:
@@ -639,7 +668,10 @@ class Game:
         move = npc.attack
         damage = move["damage"]
         if target is player:
-            damage = max(1, round(damage * DAMAGE_MULTIPLIER[self.options["difficulty"]]))
+            damage = damage * DAMAGE_MULTIPLIER[self.options["difficulty"]]
+            if self.perk() == "iron_chin":
+                damage *= 0.8
+            damage = max(1, round(damage))
         result, done = combat.hit(npc, target, damage, move)
         x, y = target.x, target.y - 12
         if result == "dodged":
@@ -766,12 +798,13 @@ class Game:
         throttle = (keys[pygame.K_UP] or keys[pygame.K_w]) - (keys[pygame.K_DOWN] or keys[pygame.K_s])
         steer = (keys[pygame.K_RIGHT] or keys[pygame.K_d]) - (keys[pygame.K_LEFT] or keys[pygame.K_a])
         handbrake = keys[pygame.K_SPACE]
-        crash = car.drive(dt, self.scene, throttle, steer, handbrake)
-        if crash > 70:
-            self.effects.add_shake(min(6, crash / 40))
+        crash = car.drive(dt, self.scene, throttle, steer, handbrake, assist=True)
+        if crash > 90:
+            self.effects.add_shake(min(5, crash / 50))
             self.effects.burst(car.x, car.y, (200, 200, 210), 6, 50)
-            if crash > 140:
-                player.take_damage(round((crash - 140) * 0.1))
+            self.noise("heavy", car.x, car.y)
+            if crash > 190:
+                player.take_damage(round((crash - 190) * 0.1))
                 self.hurt = 0.6
         fx, fy = car.forward()
         sideways = abs(-car.vx * fy + car.vy * fx)
@@ -1107,6 +1140,10 @@ class Game:
         if BUILDING_STYLES[style]["room"] is None:
             return None
         name = BUILDING_STYLES[style]["sign"]
+        if style in ("office", "warehouse"):
+            if not building.get("job"):
+                return None                       # locked: you don't work there
+            return "GO TO WORK", lambda: self.change_scene(building)
         if style == "pub":
             name = CLUBS[building["club"]]["short"] + " PUB"
         if style == "home":
@@ -1153,6 +1190,8 @@ class Game:
         player = self.player
         if npc.kind == "capo":
             return "TALK TO THE CAPO", lambda: self.talk_capo(npc)
+        if npc.kind == "keeper" and self.building and self.building.get("job"):
+            return "TALK TO YOUR BOSS", self.talk_boss
         if npc.leader is player:
             return "SEND HOME", lambda: self.dismiss(npc)
         if npc.kind == "ultra" and npc.club == self.club and not npc.clash:
@@ -1243,7 +1282,9 @@ class Game:
             return
         npc.ask_timer = DEALING["ask_cooldown"]
         product = next(p for p in PRODUCT_ORDER if player.stock.get(p, 0) > 0)
+        smooth = self.perk() == "smooth"
         chance = DEALING["buy_chance"] + (DEALING["night_bonus"] if is_night(self.clock.minute) else 0)
+        chance += 0.15 if smooth else 0
         if self.rng.random() < DEALING["undercover_chance"]:
             npc.say("POLICE!", 2)
             self.say("UNDERCOVER COP!")
@@ -1256,6 +1297,8 @@ class Game:
             return
         low, high = PRODUCTS[product]["sell"]
         money = self.price(self.rng.randint(low, high))
+        if smooth:
+            money = round(money * 1.25)
         player.stock[product] -= 1
         player.money += money
         player.heat = min(100, player.heat + PRODUCTS[product]["heat"])
@@ -1282,6 +1325,8 @@ class Game:
         key = f"{spot['tile'][0]},{spot['tile'][1]}"
         self.save["tags"].setdefault(city.city_id, {})[key] = self.club
         self.gain_rep(REP["tag_rival"] if rival else REP["tag"])
+        if rival:
+            self.story_event("tag_rival")
         self.effects.puff(self.player.x, self.player.y - 20, CLUBS[self.club]["colors"][0], 3, 0.8)
         self.crime.commit("graffiti", self.player.x, self.player.y)
 
@@ -1325,27 +1370,84 @@ class Game:
         player.hp = min(player.max_hp, player.hp + heal)
         self.effects.text(player.x, player.y - 26, f"+{heal}", GREEN)
 
+    # ── Your job ──────────────────────────────────────────────────────────────
+
+    def job(self):
+        return JOBS[self.character["job"]]
+
+    def perk(self):
+        """What your character is best at (characters.py)."""
+        return self.character["perk"]["id"]
+
+    def item_price(self, item):
+        price = self.price(ITEMS[item]["price"])
+        if item == "tifo_kit" and self.perk() == "artist":
+            price = round(price * 0.7)
+        return price
+
+    def work_state(self):
+        """("early" | "late" | "done" | "open", streak of days in a row)."""
+        work = self.save["work"]
+        day, hour = self.clock.day, self.clock.minute // 60
+        streak = work["streak"] if work["day"] >= day - 1 else 0
+        if work["day"] == day:
+            return "done", streak
+        if hour < WORK_HOURS[0]:
+            return "early", streak
+        if hour >= WORK_HOURS[1]:
+            return "late", streak
+        return "open", streak
+
+    def work_bonus(self, streak):
+        return min(STREAK_MAX, STREAK_BONUS * streak)
+
+    def talk_boss(self):
+        job = self.job()
+        state, streak = self.work_state()
+        start, end = WORK_HOURS
+        text = {
+            "early": f"We open at {start:02d}:00. Coffee is in the kitchen.",
+            "late": f"Shifts start between {start:02d}:00 and {end:02d}:00. Come back tomorrow morning.",
+            "done": "Good work today. Go home, see you tomorrow.",
+            "open": "Your desk is waiting. Sit down and press E to start your shift.",
+        }[state]
+        if streak >= 2:
+            text += f" {streak} days in a row: you get +{round(self.work_bonus(streak) * 100)}% pay."
+        else:
+            text += f" Come every day: every day in a row pays {round(STREAK_BONUS * 100)}% more."
+        self.popups.append((job["boss"], text, CREAM))
+
     def work(self, job_id):
-        total = self.clock.total()
-        if total < self.save["next_shift"]:
-            hours = int((self.save["next_shift"] - total) // 60) + 1
-            self.say(f"YOUR NEXT SHIFT STARTS IN {hours} HOURS")
+        job = self.job()
+        state, streak = self.work_state()
+        start, end = WORK_HOURS
+        if state == "done":
+            self.say("YOU ALREADY WORKED TODAY. COME BACK TOMORROW")
+            return
+        if state == "early":
+            self.say(f"WORK STARTS AT {start:02d}:00")
+            return
+        if state == "late":
+            self.say(f"TOO LATE: SHIFTS START BETWEEN {start:02d}:00 AND {end:02d}:00")
             return
         if self.crime.stars:
             self.say("NOT WITH THE POLICE AFTER YOU")
             return
-        job = OFFICE_SHIFT if job_id == "office" else WAREHOUSE_SHIFT
         pay = self.price(job["pay_per_task"])
         done, earned = work_shift(self.display, job, pay, job["name"])
         if done == 0:
             self.say("YOU DID NOTHING. NO PAY")
             return
+        streak += 1
+        bonus = round(earned * self.work_bonus(streak - 1))
+        earned += bonus
         self.player.money += earned
         self.save["stats"]["earned_legal"] += earned
+        self.save["work"] = {"day": self.clock.day, "streak": streak}
         self.clock.advance(job["hours"] * 60)
-        self.save["next_shift"] = self.clock.total() + job["rest_hours"] * 60
-        self.say(f"SHIFT DONE: {done}/{job['tasks']} TASKS, +{ui.money(earned)}")
-        self.story_event("office_shift")
+        extra = f" (+{ui.money(bonus)} BONUS)" if bonus else ""
+        self.say(f"SHIFT DONE: {done}/{job['tasks']} TASKS, +{ui.money(earned)}{extra}")
+        self.story_event("work_shift")
 
     def supplier(self):
         player = self.player
@@ -1374,7 +1476,7 @@ class Game:
             self.player.add_item("tifo_kit")
             self.say("YOU CAN'T CARRY MORE TIFOS")
             return
-        self.clock.advance(TIFO_HOURS * 60)
+        self.clock.advance(TIFO_HOURS * 60 / (2 if self.perk() == "artist" else 1))
         self.darkness = 1.0
         self.say(f"THE TIFO IS READY! RAISE IT IN THE STADIUM WITH T")
 
@@ -1387,7 +1489,7 @@ class Game:
                     info = ITEMS[item]
                     if not info["price"]:
                         continue
-                    price = self.price(info["price"])
+                    price = self.item_price(item)
                     have = player.items.get(item, 0)
                     can = player.money >= price and have < info["max"]
                     label = f"{info['name']}" + (f" ({have}/{info['max']})" if info["max"] > 1 else (" (OWNED)" if have else ""))
@@ -1416,7 +1518,7 @@ class Game:
                 return
             thing = ids[choice]
             if kind == "fan":
-                player.money -= self.price(ITEMS[thing]["price"])
+                player.money -= self.item_price(thing)
                 player.add_item(thing)
                 if thing == "scarf":
                     player.show_colors = True
@@ -1529,10 +1631,11 @@ class Game:
         if self.chant_timer > 0:
             self.say("CATCH YOUR BREATH")
             return
-        self.chant_timer = CHANT_COOLDOWN
+        voice = self.perk() == "voice"
+        self.chant_timer = CHANT_COOLDOWN * (0.6 if voice else 1)
         stadium.lead_chant(self.club)
         sound.play("crowd")
-        self.league.atmosphere = min(100, self.league.atmosphere + 12)
+        self.league.atmosphere = min(100, self.league.atmosphere + (18 if voice else 12))
         self.gain_rep(REP["chant"])
         self.save["respect"][self.club] += 2
         self.say("THE WHOLE END SINGS WITH YOU!")
@@ -1570,7 +1673,11 @@ class Game:
         self.player.money += money
         self.gain_rep(rep)
         reward = f"+{rep} RESPECT" + (f", +{ui.money(money)}" if money else "")
-        self.popups.append(("MISSION DONE: " + finished["title"], reward, GREEN))
+        self.banner = ["MISSION PASSED", finished["title"] + "   " + reward, GREEN, 3.0]
+        self.save["mission_since"] = self.clock.total()
+        after = self.story.after(finished)
+        if after:
+            self.popups.append(after + (CREAM,))
         self.show_mission()
         self.write_back()
 
@@ -1581,15 +1688,84 @@ class Game:
         if need is None or self.player.money < need or self.popups:
             return
         self.story.skip()
+        self.save["mission_since"] = self.clock.total()
         self.popups.append(("SKIPPED: " + mission["title"],
                             f"You already have {ui.money(self.player.money)}, you don't need to earn more"
                             " right now. You can still work or deal any time you want.", MUTED))
         self.show_mission()
 
+    # ── Matchday missions can fail ────────────────────────────────────────────
+
+    def mission_match(self, mission, day):
+        """The match of your club on `day` that counts for this matchday
+        mission (data/missions.py: "match"), or None."""
+        kind = mission.get("match")
+        match = self.league.my_match(day) if kind else None
+        if match is None:
+            return None
+        abroad = country_of(match["city"]) != self.save["country"]
+        if kind == "away" and (match["away"] != self.club or abroad):
+            return None
+        if kind == "abroad" and not abroad:
+            return None
+        if kind == "derby" and not match.get("derby"):
+            return None
+        return match
+
+    def mission_deadline(self, mission):
+        """The minute of the match day when the chance is gone."""
+        if mission["match"] == "clash":
+            return max(meet["end"] for meet in MEETUPS)
+        return KICKOFF + MATCH_LENGTH + 2           # just after the final whistle
+
+    def next_mission_match(self, mission, after_day):
+        """Text for the next match that counts for this mission, or None."""
+        for day in range(after_day, after_day + 40):
+            match = self.mission_match(mission, day)
+            if match and (day > self.clock.day or self.clock.minute <= self.mission_deadline(mission)) \
+                    and self.save.get("mission_failed_day") != day:
+                when = "TODAY" if day == self.clock.day else f"DAY {day}"
+                return f"{when}, {CLUBS[match['home']]['short']} - {CLUBS[match['away']]['short']} " \
+                       f"IN {CITIES[match['city']]['name']}"
+        return None
+
+    def check_matchday_mission(self, reason=None, hours_lost=0):
+        """
+        A matchday mission fails when its match is over and you didn't do it,
+        or when you lose the match day in a cell or a hospital bed (reason
+        "busted" / "hospital", hours_lost: how long you are away).
+        """
+        mission = self.story.current()
+        if not mission or not mission.get("match"):
+            return
+        day, minute = self.clock.day, self.clock.minute
+        if self.save.get("mission_failed_day") == day or not self.mission_match(mission, day):
+            return
+        # Only a match day that began after you got the mission counts
+        if self.save.get("mission_since", 0) > day * 24 * 60 + STADIUM_OPENS - 120:
+            return
+        deadline = self.mission_deadline(mission)
+        if reason is None:
+            if minute <= deadline:
+                return
+            reason = "clash" if mission["match"] == "clash" else "missed"
+        elif minute > deadline or minute + hours_lost * 60 <= STADIUM_OPENS - 60:
+            return                                   # it didn't cost you the match
+        self.story.fail(day)
+        chance = self.next_mission_match(mission, day + 1)
+        text = FAIL_REASONS[reason] + " Try again at the next match" + (f": {chance}." if chance else ".")
+        self.banner = ["MISSION FAILED", mission["title"], RED, 3.5]
+        self.popups.append(("MISSION FAILED: " + mission["title"], text, RED))
+
     def show_mission(self):
         mission = self.story.current()
         if mission:
-            self.popups.append((mission["from"] + ": " + mission["title"], self.story.text(), GOLD))
+            text = self.story.text()
+            if mission.get("match"):
+                chance = self.next_mission_match(mission, self.clock.day)
+                if chance:
+                    text += " NEXT CHANCE: " + chance
+            self.popups.append((self.story.sender() + ": " + mission["title"], text, GOLD))
         else:
             self.popups.append(("THE END?", self.story.text(), GOLD))
 
@@ -1603,6 +1779,8 @@ class Game:
             building = self.city.stadium
         elif target == "pub":
             building = self.city.building_of("pub", self.club)
+        elif target == "work":
+            building = self.job_building()
         else:
             building = self.city.building_of(target)
         if building is None:
@@ -1633,6 +1811,7 @@ class Game:
     # ── Knocked out, busted ───────────────────────────────────────────────────
 
     def wake_in_hospital(self):
+        self.check_matchday_mission("hospital", 6)
         player = self.player
         bill = self.price(HOSPITAL_BILL)
         player.money = max(0, player.money - bill)
@@ -1642,6 +1821,7 @@ class Game:
                             f"The bill: {ui.money(bill)}.", RED))
 
     def busted(self):
+        self.check_matchday_mission("busted", 8)
         player = self.player
         fine = self.price(FINE_PER_STAR * max(1, self.crime.stars))
         player.money = max(0, player.money - fine)
@@ -1690,12 +1870,24 @@ class Game:
     def draw(self):
         canvas = self.display.canvas
         shake_x, shake_y = self.effects.shake_offset() if self.options["screen_shake"] else (0, 0)
-        # Round the camera *relative to the player*. Rounding the camera and the
-        # player separately made the player wobble 1 pixel every frame while
-        # walking (it looked like shaking).
-        px, py = self.player_point()
-        cam_x = round(px) - round(px - self.cam_x) + shake_x
-        cam_y = round(py) - round(py - self.cam_y) + shake_y
+        # The screen shows whole pixels, so the camera must be a whole number.
+        # It is placed a fixed whole number of pixels away from the player
+        # (`cam_hold`), and that number only changes when the real distance
+        # moved a full pixel away from it. Rounding the distance every frame
+        # made it flip between two numbers while walking: the screen shook.
+        # At the edge of the map the camera stands still: then it is simply rounded.
+        camera = []
+        for axis, (p, cam, (lo, hi)) in enumerate(zip(self.player_point(), (self.cam_x, self.cam_y),
+                                                      self.camera_limits())):
+            hold = self.cam_hold
+            if abs((p - cam) - hold[axis]) > 0.8:
+                hold[axis] = round(p - cam)
+            whole = round(p) - hold[axis]
+            if cam < lo + 0.5 or cam > hi - 0.5 or not lo <= whole <= hi:
+                whole = round(max(lo, min(cam, hi)))
+                hold[axis] = round(p) - whole
+            camera.append(whole)
+        cam_x, cam_y = camera[0] + shake_x, camera[1] + shake_y
         self.view_x, self.view_y = cam_x, cam_y
         scene = self.scene
 
@@ -1815,6 +2007,12 @@ class Game:
                 markers.append((car.x, car.y, BLUE, True))
             ui.draw_minimap(canvas, self.city, self.player_point(), markers, self.time,
                             self.city.zone_picture())
+        if self.building and self.building.get("job") and self.work_state()[0] == "open":
+            desk = min(tile for tile, spot in self.scene.spots.items() if spot["type"] == "shift")
+            x, y = tile_center(desk)
+            sx, sy = x + 8 - cam_x, y - cam_y
+            ui.draw_arrow(canvas, sx, sy, GOLD, self.time)
+            draw_text(canvas, "YOUR DESK", sx, sy - 38, GOLD, align="center", shadow=INK)
         if self.stadium is self.scene:
             ui.draw_atmosphere(canvas, self.league.atmosphere, self.time)
         action = self.nearby() if player.alive and not self.after_fade else None
@@ -1824,5 +2022,7 @@ class Game:
             ui.draw_message(canvas, self.message)
         if not player.alive:
             ui.draw_big_text(canvas, "KNOCKED OUT", RED)
+        elif self.banner:
+            ui.draw_banner(canvas, *self.banner)
         if self.options["show_fps"]:
             draw_text(canvas, f"{self.display.clock.get_fps():.0f} FPS", 5, 48, CREAM, shadow=INK)

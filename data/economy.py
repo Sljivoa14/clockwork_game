@@ -6,27 +6,36 @@ multiplied by the price level of the country you are in (countries.py),
 so beer is cheaper in Portugal than in Germany.
 
 There are two ways to make money:
-    LEGAL    office shifts: safe, steady, a little boring
+    LEGAL    your job (office or warehouse): safe, steady, a little boring
     ILLEGAL  street dealing: more money, but heat, cops and rivals
 """
 
 START_MONEY = 80
 
-# ── Legal: office work ───────────────────────────────────────────────────────
-# At an office desk you do a shift: a row of tasks on the computer screen
-# (press the arrow key that is shown before the time runs out). You are paid
-# for every task you get right. A shift takes game hours.
-OFFICE_SHIFT = {
-    "name": "OFFICE SHIFT",
-    "pay_per_task": 9,     # money for every task done right
-    "tasks": 10,           # tasks in one shift
-    "task_time": 1.6,      # seconds for one task
-    "hours": 3,            # game hours one shift takes
-    "rest_hours": 6,       # game hours before the next shift
-    "rep": 0,
+# ── Legal: your job ──────────────────────────────────────────────────────────
+# Every character has ONE job in their home city (characters.py says which):
+# an office or a warehouse. All other offices and warehouses are locked.
+# Go there in work hours, sit at YOUR DESK and press E for a shift: a row of
+# tasks on the screen (press the arrow key that is shown before the time
+# runs out). You are paid for every task you get right, plus a bonus for
+# every day in a row you came to work.
+JOBS = {
+    "office": {
+        "name": "OFFICE SHIFT", "place": "THE OFFICE", "boss": "MRS. HALE",
+        "pay_per_task": 9,     # money for every task done right
+        "tasks": 10,           # tasks in one shift
+        "task_time": 1.6,      # seconds for one task
+        "hours": 4,            # game hours one shift takes
+        "rep": 0,
+    },
+    "warehouse": {
+        "name": "WAREHOUSE SHIFT", "place": "THE WAREHOUSE", "boss": "BIG TONY",
+        "pay_per_task": 10, "tasks": 8, "task_time": 1.4, "hours": 4, "rep": 0,
+    },
 }
-WAREHOUSE_SHIFT = dict(OFFICE_SHIFT, name="WAREHOUSE SHIFT", pay_per_task=8, tasks=8,
-                       task_time=1.4, hours=2)
+WORK_HOURS = (7, 16)       # you can start a shift between 07:00 and 16:00, once a day
+STREAK_BONUS = 0.05        # +5% pay for every day in a row you worked...
+STREAK_MAX = 0.30          # ...up to +30%
 
 # ── Illegal: street dealing ──────────────────────────────────────────────────
 # Buy stock from a supplier in a back room, then walk up to people and press

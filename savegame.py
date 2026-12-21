@@ -16,7 +16,10 @@ from data.economy import START_MONEY
 from league import new_league_data, new_respect
 from settings import SAVE_DIR, START_MINUTE
 
-VERSION = 1
+VERSION = 2
+# Version 2 added two missions (FIRST SHIFT and WRONG STREETS). An older save
+# is moved to the same place in the new list.
+OLD_MISSIONS = {0: 0, 1: 2, 2: 3, 3: 4, 4: 4, 5: 5, 6: 6, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12}
 
 
 def save_path(char_id):
@@ -44,12 +47,14 @@ def new_save(char_id, country, club, character=None):
         "show_colors": True,
         "mission": 0,
         "progress": 0,
+        "mission_since": 0,                # when you got the current mission (clock.total())
+        "mission_failed_day": -1,          # a matchday mission failed on this day
         "tags": {},
         "league": new_league_data(country),
         "respect": new_respect(),
         "stats": {"matches": 0, "away": 0, "kos": 0, "clashes": 0, "tifos": 0, "pyro": 0,
                   "earned_legal": 0, "earned_illegal": 0, "arrests": 0, "hospital": 0},
-        "next_shift": 0,
+        "work": {"day": -99, "streak": 0},     # the last day you worked, days in a row
         "next_rest": 0,
         "car": {"kind": extra.get("car", "hatch"), "color": 0},
     }
@@ -64,11 +69,17 @@ def load_save(char_id):
         return None
     if not isinstance(data, dict) or data.get("club") not in CLUBS:
         return None
+    if data.get("version", 1) < 2:
+        old = data.get("mission", 0)
+        data["mission"] = OLD_MISSIONS.get(old, old + 1)
+        if old == 3:
+            data["progress"] = 0
     # Fill in anything an older save doesn't have yet
     fresh = new_save(char_id, data.get("country", "germany"), data["club"])
     for key, value in fresh.items():
         if key not in data or isinstance(value, dict) != isinstance(data[key], dict):
             data[key] = value
+    data["version"] = VERSION
     return data
 
 

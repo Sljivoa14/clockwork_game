@@ -29,8 +29,7 @@ MAP_PLACES = [
     ("rival_pub",  "R", (226, 74, 76),   "RIVAL PUB",    "WHERE THE OTHER FIRM HANGS OUT"),
     ("stadium",    "S", (240, 240, 240), "STADIUM",      "MATCHDAY: CHANTS, TIFO, PYRO"),
     ("clash",      "X", (255, 90, 60),   "MEETUP",       "TODAY'S ORGANIZED CLASH"),
-    ("office",     "O", (180, 200, 220), "OFFICE",       "LEGAL WORK: OFFICE SHIFTS"),
-    ("warehouse",  "W", (200, 170, 120), "WAREHOUSE",    "LEGAL WORK: WAREHOUSE SHIFTS"),
+    ("work",       "W", (180, 200, 220), "YOUR JOB",     "WORK A SHIFT 07:00-16:00, ONCE A DAY"),
     ("supplier",   "D", (200, 110, 210), "THE ROOMS",    "BUY STOCK TO DEAL (ILLEGAL)"),
     ("gearshop",   "G", (240, 140, 64),  "GEAR SHOP",    "MELEE WEAPONS"),
     ("fanshop",    "F", (250, 200, 80),  "FAN SHOP",     "SCARVES, FLAGS, PYRO"),
@@ -52,6 +51,9 @@ MEETUP_CHARGE = 120             # pixels: closer than this, everybody charges
 RIVAL_FIRM = (5, 7)             # rivals at a normal match, at a derby
 OWN_FIRM = 4                    # your own group's fighters who turn up (besides your crew)
 
-RAID_WAIT = (70, 160)           # seconds in your zone between two raids
+# A raid is a big event: a rival firm comes into your streets at night.
+RAID_WAIT = (300, 600)          # seconds you must spend in your zone before a raid can come
+RAID_HOURS = (19, 2)            # raids only happen between these hours (19:00 - 02:00)
+RAIDS_PER_DAY = 1               # at most this many raids in one game day
 RAID_RANGE = 130                # pixels: raiders this close start fighting
 RAID_GIVE_UP = 700              # pixels: if you run this far, the raid ends

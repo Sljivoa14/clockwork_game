@@ -376,7 +376,9 @@ class City(TileMap):
                     for y in (y1 - 1, y1):
                         self.map[y][x] = PARKING
             else:
-                self._add_building(style, x0 + 1, y0 + 1, x1 - 1, y1 - 1, info)
+                building = self._add_building(style, x0 + 1, y0 + 1, x1 - 1, y1 - 1, info)
+                if letter == "O":
+                    building["main"] = True          # the office where people can work
 
     def _fill_lot(self, x0, y0, x1, y1, tile, keep=()):
         for y in range(y0, y1 + 1):
@@ -625,6 +627,19 @@ class City(TileMap):
             if self.can_walk(tile):
                 return tile
         return rng.choice(self.walk_tiles)
+
+    def job_building(self, job):
+        """Where someone with this job ("office" or "warehouse") works here:
+        the big office, or the warehouse closest to the middle of the city."""
+        if job == "warehouse":
+            middle = (self.width / 2, self.height / 2)
+            houses = [b for b in self.buildings if b["style"] == "warehouse"]
+            if houses:
+                return min(houses, key=lambda b: abs(b["front"][0] - middle[0]) + abs(b["front"][1] - middle[1]))
+        for building in self.buildings:
+            if building["style"] == "office" and building.get("main"):
+                return building
+        return self.building_of("office")
 
     def building_of(self, style, club=None):
         """The first building of a kind (and of a club), or None."""

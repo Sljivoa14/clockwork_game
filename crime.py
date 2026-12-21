@@ -154,10 +154,14 @@ class Crime:
 
         self.spawn_timer -= dt
         if self.spawn_timer <= 0:
-            self.spawn_timer = 2.0
+            self.spawn_timer = 3.5
             self._call_more_cops()
         self._update_police_cars()
         self._update_arrest(dt)
+
+    def foot_cops_wanted(self):
+        """One cop per star, at most FOOT_COPS (a riot, 4 or 5 stars, brings a few more)."""
+        return min(self.stars, FOOT_COPS + max(0, self.stars - 3))
 
     def _call_more_cops(self):
         game = self.game
@@ -165,7 +169,7 @@ class Crime:
         if not scene.is_city:                 # inside, they come through the door
             cops = sum(1 for n in scene.npcs if n.is_cop and n.alive and not n.patrol)
             cops += sum(1 for f in game.followers if f["npc"].is_cop)
-            if cops < min(FOOT_COPS, self.stars + 1):
+            if cops < self.foot_cops_wanted():
                 cop = Cop(scene.exit_tile, game.rng)
                 game.followers.append({"npc": cop, "time": game.rng.uniform(3, 6)})
             return
@@ -183,7 +187,7 @@ class Crime:
         else:
             # You walk: they come on foot (from where you were last seen)
             cops = sum(1 for n in scene.npcs if n.is_cop and n.alive and not n.patrol)
-            if cops < min(FOOT_COPS, self.stars + 1):
+            if cops < self.foot_cops_wanted():
                 spot = self._cop_spot()
                 if spot:
                     scene.npcs.append(Cop(spot, game.rng))

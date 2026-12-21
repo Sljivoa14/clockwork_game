@@ -6,6 +6,14 @@ Who you can play as, and what everybody looks like.
 "look" is used by assets_gen.py to draw the sprite sheet.
 The stats are used by the character screen (menu.py) and by player.py.
 
+job  : where they work in their home city ("office" or "warehouse",
+       data/economy.py). Nobody lives from football alone.
+perk : what they are best at. game.py and player.py look at perk["id"]:
+       voice      chants come back faster and the end sings louder
+       artist     tifos are made twice as fast, tifo kits cost less
+       iron_chin  takes less damage
+       smooth     buyers pay more and say yes more often
+
 To add your own character: copy one block in PLAYABLE, change the id and the
 colors, then run `python assets_gen.py` once to draw it.
 
@@ -37,8 +45,11 @@ PLAYABLE = [
         "bio": "Twenty years on the terraces. Knows every song.",
         "hp": 100, "speed": 1.00, "stamina": 100, "power": 1.0,
         "start": {"money": 20, "items": {"flag": 1}, "car": "hatch"},
+        "job": "warehouse",
+        "perk": {"id": "voice", "name": "THE VOICE", "about": "Chants come back faster. The end sings louder."},
         "story": ["Twenty years ago you stood on the terrace for the first time.",
-                  "Your knees hurt now. Your voice is still the loudest.",
+                  "Now you load trucks at the warehouse all week,",
+                  "and live for the ninety minutes on the weekend.",
                   "The group has new faces, new rules and new enemies.",
                   "Time to show them how it's done."],
         "look": {"skin": SKIN_LIGHT, "hair": (92, 58, 40), "hair_style": "short",
@@ -52,9 +63,12 @@ PLAYABLE = [
         "bio": "Paints the biggest tifos in the country.",
         "hp": 80, "speed": 1.15, "stamina": 120, "power": 0.85,
         "start": {"money": 60, "items": {"tifo_kit": 1}, "car": "sports"},
+        "job": "office",
+        "perk": {"id": "artist", "name": "THE ARTIST", "about": "Tifos are made twice as fast. Tifo kits cost less."},
         "story": ["You make the choreos that make the news.",
                   "Two thousand flags, one perfect moment.",
-                  "But paint costs money, and the rivals want your banners.",
+                  "By day you design boring adverts in an office.",
+                  "Paint costs money, and the rivals want your banners.",
                   "Make this season the one they remember."],
         "look": {"skin": SKIN_TAN, "hair": (196, 70, 62), "hair_style": "long",
                  "jacket": (36, 36, 46), "shirt": (240, 138, 48),
@@ -67,8 +81,11 @@ PLAYABLE = [
         "bio": "Retired boxer. Hits like a train.",
         "hp": 140, "speed": 0.90, "stamina": 85, "power": 1.35,
         "start": {"money": 0, "weapons": {"knuckles": None}, "car": "van"},
+        "job": "warehouse",
+        "perk": {"id": "iron_chin", "name": "IRON CHIN", "about": "Takes 20% less damage in every fight."},
         "story": ["The ring didn't want you any more.",
                   "The terraces did.",
+                  "You lift boxes at the warehouse now, and you hate it.",
                   "The group needs someone at the front when the rivals come.",
                   "That someone is you."],
         "look": {"skin": SKIN_DARK, "hair": (40, 30, 34), "hair_style": "bald",
@@ -81,8 +98,10 @@ PLAYABLE = [
         "bio": "Sells anything to anyone. Always has cash.",
         "hp": 90, "speed": 1.05, "stamina": 150, "power": 0.95,
         "start": {"money": 120, "car": "pickup"},
+        "job": "office",
+        "perk": {"id": "smooth", "name": "SMOOTH TALKER", "about": "Buyers pay 25% more and say yes more often."},
         "story": ["Your phone never stops buzzing.",
-                  "Office by day, street corner by night.",
+                  "Call center by day, street corner by night.",
                   "The group runs on money, and you know how to get it.",
                   "Just don't let the police catch you."],
         "look": {"skin": SKIN_BROWN, "hair": (54, 34, 60), "hair_style": "short",

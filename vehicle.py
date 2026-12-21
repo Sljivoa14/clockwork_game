@@ -24,25 +24,30 @@ import pygame
 from settings import INK
 from sprites import load_image
 
-# Speeds in pixels per second. "turn" is how fast it steers (radians per second).
+# Speeds in pixels per second (you walk 90 and sprint about 145, so even a
+# van is clearly faster than running). "turn" is how fast it steers
+# (radians per second).
 CAR_TYPES = {
-    "hatch":  {"name": "HATCHBACK",  "length": 22, "width": 12, "top": 150, "accel": 105,
-               "grip": 9.0, "turn": 2.7, "hp": 90, "colors": 4},
-    "taxi":   {"name": "TAXI",       "length": 24, "width": 12, "top": 170, "accel": 115,
-               "grip": 9.0, "turn": 2.5, "hp": 110, "colors": 1},
-    "sports": {"name": "SPORTS CAR", "length": 24, "width": 12, "top": 240, "accel": 185,
-               "grip": 7.0, "turn": 2.9, "hp": 80, "colors": 3},
-    "van":    {"name": "VAN",        "length": 28, "width": 14, "top": 130, "accel": 75,
-               "grip": 11.0, "turn": 2.0, "hp": 170, "colors": 3},
-    "pickup": {"name": "PICKUP",     "length": 26, "width": 13, "top": 180, "accel": 135,
-               "grip": 8.5, "turn": 2.3, "hp": 140, "colors": 3},
-    "police": {"name": "POLICE CAR", "length": 24, "width": 12, "top": 205, "accel": 165,
-               "grip": 9.0, "turn": 2.7, "hp": 140, "colors": 1},
+    "hatch":  {"name": "HATCHBACK",  "length": 22, "width": 12, "top": 240, "accel": 165,
+               "grip": 9.5, "turn": 3.0, "hp": 100, "colors": 4},
+    "taxi":   {"name": "TAXI",       "length": 24, "width": 12, "top": 255, "accel": 175,
+               "grip": 9.5, "turn": 2.8, "hp": 120, "colors": 1},
+    "sports": {"name": "SPORTS CAR", "length": 24, "width": 12, "top": 340, "accel": 260,
+               "grip": 8.0, "turn": 3.1, "hp": 90, "colors": 3},
+    "van":    {"name": "VAN",        "length": 28, "width": 14, "top": 205, "accel": 120,
+               "grip": 11.0, "turn": 2.3, "hp": 180, "colors": 3},
+    "pickup": {"name": "PICKUP",     "length": 26, "width": 13, "top": 260, "accel": 185,
+               "grip": 9.0, "turn": 2.6, "hp": 150, "colors": 3},
+    "police": {"name": "POLICE CAR", "length": 24, "width": 12, "top": 300, "accel": 230,
+               "grip": 9.5, "turn": 3.0, "hp": 150, "colors": 1},
 }
 CIVIL_TYPES = ["hatch", "taxi", "sports", "van", "pickup"]
 TRAFFIC_WEIGHTS = [5, 3, 1, 2, 2]
 
-BRAKE = 330            # how hard the brakes stop the car
+BRAKE = 380            # how hard the brakes stop the car
+AIR_DRAG = 0.1         # slows a car a little even with the gas pressed
+COAST_DRAG = 1.1       # slows a car with no gas (rolling to a stop)
+STRAIGHTEN = 3.0       # how fast a car you don't steer lines up with the road
 ROTATIONS = 64         # pictures for one full turn
 BURN_TIME = 4.0        # seconds a wrecked car burns before it explodes
 
@@ -148,9 +153,11 @@ class Vehicle:
 
     # ── Driving ───────────────────────────────────────────────────────────────
 
-    def drive(self, dt, world, throttle=0.0, steer=0.0, handbrake=False):
+    def drive(self, dt, world, throttle=0.0, steer=0.0, handbrake=False, assist=False):
         """
         Move the car for one frame. throttle: 1 = gas, -1 = brake/reverse.
+        assist: help a human driver: when you don't steer, the car gently
+        lines up with the street (the city's streets all run straight).
         Returns how hard it crashed into something (0 if it didn't).
         """
         spec = self.spec
@@ -167,14 +174,15 @@ class Vehicle:
                 along = min(0, along + BRAKE * dt)
                 self.braking = True
             else:
-                along += spec["accel"] * throttle * dt * max(0.0, 1 - along / spec["top"])
+                # Full power when slow, less and less near top speed
+                along += spec["accel"] * throttle * dt * max(0.0, 1 - (along / spec["top"]) ** 2)
         elif throttle < 0:
             if along > 5:
                 along = max(0, along - BRAKE * dt)
                 self.braking = True
             else:
                 along = max(-spec["top"] * 0.35, along - spec["accel"] * 0.6 * dt)
-        along -= along * (0.5 if throttle else 1.3) * dt     # rolling resistance
+        along -= along * (AIR_DRAG if throttle else COAST_DRAG) * dt
         grip = spec["grip"]
         if handbrake:
             along -= math.copysign(min(abs(along), 150 * dt), along)
@@ -183,9 +191,15 @@ class Vehicle:
         side *= math.exp(-grip * dt)
 
         # Steering works better when moving, a bit worse at top speed
-        moving = max(-1.0, min(1.0, along / 70))
+        moving = max(-1.0, min(1.0, along / 60))
         fast = min(1.0, abs(along) / spec["top"])
-        wanted_spin = steer * spec["turn"] * moving * (1 - 0.35 * fast) * (1.4 if handbrake else 1)
+        wanted_spin = steer * spec["turn"] * moving * (1 - 0.3 * fast) * (1.4 if handbrake else 1)
+        if assist and not steer and not handbrake and abs(along) > 40:
+            # Not steering: turn softly toward the closest straight direction
+            quarter = math.pi / 2
+            off = (self.angle + quarter / 2) % quarter - quarter / 2
+            if abs(off) < 0.35:
+                wanted_spin = -off * STRAIGHTEN
         self.spin += (wanted_spin - self.spin) * min(1, 12 * dt)
         new_angle = self.angle + self.spin * dt
 
@@ -221,8 +235,8 @@ class Vehicle:
                 self.spin *= -0.5
                 break
         crash = max(0.0, before - self.speed())
-        if crash > 45:
-            self.take_damage((crash - 35) * 0.3)
+        if crash > 70:
+            self.take_damage((crash - 60) * 0.25)
         return crash
 
     def take_damage(self, amount):

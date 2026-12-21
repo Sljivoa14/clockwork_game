@@ -26,9 +26,15 @@ CONTROLS = [
     ]),
     ("DRIVING", [
         ("W / S", "GAS / BRAKE AND REVERSE"),
-        ("A / D", "STEER"),
+        ("A / D", "STEER. LET GO: THE CAR LINES UP WITH THE STREET"),
         ("SPACE", "HANDBRAKE (DRIFT!)"),
         ("E", "GET OUT, OR THE GARAGE"),
+    ]),
+    ("WORK AND MISSIONS", [
+        ("W ON THE MAP", "YOUR JOB. GO THERE BETWEEN 07:00 AND 16:00"),
+        ("E AT YOUR DESK", "WORK A SHIFT (ONCE A DAY). DAYS IN A ROW PAY MORE"),
+        ("YELLOW ARROW", "WHERE YOUR MISSION IS"),
+        ("MATCHDAY MISSIONS", "MISS THE MATCH OR GET ARRESTED: FAILED, TRY THE NEXT ONE"),
     ]),
     ("STADIUM", [
         ("E AT THE DRUM", "LEAD A CHANT"),

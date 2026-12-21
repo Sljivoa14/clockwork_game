@@ -15,8 +15,9 @@ Who appears depends on where and when you are:
     - before and after your club's match, the two firms meet at a fixed
       spot OUTSIDE the stadium: THE CLASH (an organized fight; there is no
       fighting inside the stadium). Your own group turns up too.
-    - while you are in your own zone, a hostile firm sometimes comes in to
-      fight: A RAID. Beat them all to defend your streets.
+    - at night, while you are in your own zone, a hostile firm may come in
+      to fight (at most once a night): A RAID. Beat them all to defend your
+      streets.
 The times and places are in data/territory.py.
 """
 
@@ -29,7 +30,10 @@ from cop import Cop
 from data.clubs import CLUBS
 from data.territory import (
     MEETUPS, MEETUP_TRIGGER, MEETUP_CHARGE, RIVAL_FIRM, OWN_FIRM, RAID_WAIT, RAID_RANGE, RAID_GIVE_UP,
+    RAID_HOURS, RAIDS_PER_DAY,
 )
+from data.factions import ULTRA_SHARE, MATCH_FAN_SHARE
+from data.life import MEET_FRIEND_CHANCE
 import factions
 from npc import NPC
 from settings import (
@@ -52,6 +56,7 @@ class Population:
         self.clashes_done = set()  # (day, meetup id) of clashes that are over
         self.raid = None           # {"club", "fighters"} while a rival firm is in your zone
         self.raid_timer = self.rng.uniform(*RAID_WAIT)
+        self.raid_days = {}        # day -> raids that day
 
     # ── Starting a city ───────────────────────────────────────────────────────
 
@@ -144,12 +149,13 @@ class Population:
         minute = game.clock.minute
         match = game.match_here()
         npc = None
-        if match and STADIUM_OPENS - 90 <= minute < KICKOFF + 10 and rng.random() < 0.45:
+        if match and STADIUM_OPENS - 90 <= minute < KICKOFF + 10 and rng.random() < MATCH_FAN_SHARE:
             fan_club = rng.choice((match["home"], match["away"]))
             npc = NPC(tile, rng.choice(ultra_looks(fan_club)), rng, kind="ultra", club=fan_club)
+            npc.peaceful = True                  # going to the match, not looking for trouble
             npc.goal = {"door": True, "stay": 0}
             npc.path = city.find_path(tile, city.stadium["front"]) or []
-        elif club and 9 * 60 <= minute and rng.random() < 0.55:
+        elif club and 9 * 60 <= minute and rng.random() < ULTRA_SHARE:
             npc = NPC(tile, rng.choice(ultra_looks(club)), rng, kind="ultra", club=club)
             npc.home = city.zone_center(club, tile)
         if npc is None:
@@ -182,6 +188,15 @@ class Population:
             if rng.random() < 0.45:
                 return city.random_walk_tile(rng, home, 4), False, rng.uniform(6, 16)
             return city.random_walk_tile(rng, home, ZONE_RADIUS - 5), False, rng.uniform(3, 10)
+        if npc.kind == "civ" and rng.random() < MEET_FRIEND_CHANCE:
+            # Walk over to someone who is standing around, and talk
+            for other in city.npcs:
+                if other is not npc and other.kind == "civ" and other.wait > 4 and not other.path \
+                        and abs(other.x - npc.x) < 160 and abs(other.y - npc.y) < 160:
+                    spots = [t for t in city.neighbours(other.tile()) if city.can_walk(t)]
+                    if spots:
+                        other.wait += 6
+                        return rng.choice(spots), False, rng.uniform(6, 12)
         roll = rng.random()
         if roll < 0.35:
             doors = [b["front"] for b in city.buildings if b["style"] != "stadium"
@@ -306,11 +321,18 @@ class Population:
         at_home = city.zone_of(here) == game.club and not player.in_car and player.alive
         if not at_home or (self.clash and not self.clash["done"]) or game.crime.stars:
             return
+        hour = game.clock.minute // 60
+        start, end = RAID_HOURS
+        night = hour >= start or hour < end
+        day = game.clock.day if hour >= start else game.clock.day - 1      # the night belongs to the evening
+        if not night or self.raid_days.get(day, 0) >= RAIDS_PER_DAY:
+            return
         self.raid_timer -= dt
         if self.raid_timer > 0:
             return
         self.raid_timer = self.rng.uniform(*RAID_WAIT)
-        self._start_raid(city)
+        if self._start_raid(city):
+            self.raid_days[day] = self.raid_days.get(day, 0) + 1
 
     def _start_raid(self, city):
         game, rng = self.game, self.rng
@@ -321,7 +343,7 @@ class Population:
         spots = [t for t, steps in city.distances_to(*here, max_steps=26).items()
                  if steps >= 16 and city.can_walk(t) and not screen.collidepoint(*tile_center(t))]
         if not spots:
-            return
+            return False
         start = rng.choice(spots)
         count = 3 + min(3, len(game.crew)) + rng.randint(0, 1)
         fighters = []
@@ -334,6 +356,7 @@ class Population:
             city.npcs.append(npc)
         self.raid = {"club": club, "fighters": fighters}
         game.say(f"THE {CLUBS[club]['group']} ARE IN YOUR STREETS!")
+        return True
 
     def _run_raid(self, city):
         """Raiders walk to you and fight you, your crew and your local fans."""

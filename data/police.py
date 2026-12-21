@@ -36,12 +36,12 @@ SIGHT = 150             # pixels: how far a cop sees (walls and buildings block 
 CAR_SIGHT = 220         # pixels: how far a police car sees
 RADIO_RANGE = 700       # pixels: cops this close hear where you were last seen
 SEARCH_RADIUS = 5       # tiles: where cops look around the last seen spot
-LOSE_STAR_TIME = 10.0   # seconds out of sight to lose one star
+LOSE_STAR_TIME = 8.0    # seconds out of sight to lose one star
 
 # Pursuit
-FOOT_COPS = 6           # most cops on foot after you at once
+FOOT_COPS = 3           # most cops on foot after you at once (more come at 3+ stars)
 CARS_PER_STAR = 1       # police cars per star while you drive (at most MAX_CARS)
-MAX_CARS = 3
+MAX_CARS = 2
 CAR_PURSUIT_RANGE = 130 # pixels: closer than this, a police car leaves the road to ram you
-CAR_PURSUIT_SPEED = 175 # pixels per second
+CAR_PURSUIT_SPEED = 270 # pixels per second
 STOP_SPEED = 25         # if your car is slower than this, cops jump out to arrest you

@@ -17,10 +17,18 @@ FRIENDSHIPS = [
     ("lazio", "inter"),
 ]
 
-SIGHT = 80              # pixels: hostile ultras notice each other this far away
-CHECK_EVERY = 0.4       # seconds between two looks around (keeps it fast)
-BACKUP_RANGE = 120      # pixels: friends this close join a fight
+SIGHT = 64              # pixels: hostile ultras notice each other this far away
+CHECK_EVERY = 0.5       # seconds between two looks around (keeps it fast)
+BACKUP_RANGE = 110      # pixels: friends this close join a fight
 GANG_LIMIT = 3          # at most this many go for the same person at once
-NEXT_TARGET_RANGE = 170 # pixels: after a win, look for the next fight this close
+NEXT_TARGET_RANGE = 150 # pixels: after a win, look for the next fight this close
 CROWD_PENALTY = 45      # people already being attacked count as this much farther away
-STREET_FIGHT_CHANCE = 0.6  # chance a hostile ultra really starts a fight when he sees one
+
+# Street life should feel calm and real: most of the time ultras just hang
+# around their pub. A fight between two groups is an EVENT, not the normal.
+STREET_FIGHT_CHANCE = 0.06    # chance a hostile ultra really starts a fight when he sees one
+STREET_FIGHT_COOLDOWN = 180   # seconds: after one street fight starts, no other for this long
+TURF_ONLY = True              # rival ultras only come for you in THEIR streets (or at a clash)
+ULTRA_SHARE = 0.28            # of the people who appear in a club's zone, this many are its ultras
+MATCH_FAN_SHARE = 0.35        # on matchday, this many new people are fans walking to the stadium
+                              # (they are peaceful: they go to the match, not to fight)

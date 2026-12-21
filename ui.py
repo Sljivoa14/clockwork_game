@@ -291,6 +291,7 @@ def draw_arrow(surface, sx, sy, color, time, label=None):
     angle = math.atan2(sy - cy, sx - cx)
     edge_x = cx + math.cos(angle) * (RENDER_WIDTH / 2 - 16)
     edge_y = cy + math.sin(angle) * (RENDER_HEIGHT / 2 - 34)
+    edge_y = max(62, edge_y)            # stay below the stars and the mission name
     tip = (edge_x + math.cos(angle) * 7, edge_y + math.sin(angle) * 7)
     left = (edge_x + math.cos(angle + 2.4) * 6, edge_y + math.sin(angle + 2.4) * 6)
     right = (edge_x + math.cos(angle - 2.4) * 6, edge_y + math.sin(angle - 2.4) * 6)
@@ -336,6 +337,17 @@ def draw_big_text(surface, text, color, sub=None):
     draw_text(surface, text, RENDER_WIDTH // 2, 90, color, scale=4, align="center", shadow=INK)
     if sub:
         draw_text(surface, sub, RENDER_WIDTH // 2, 128, CREAM, align="center", shadow=INK)
+
+
+def draw_banner(surface, text, sub, color, seconds_left):
+    """MISSION PASSED / MISSION FAILED: big letters on a dark band, fading out."""
+    alpha = min(1.0, seconds_left / 0.6)
+    band = pygame.Surface((RENDER_WIDTH, 46), pygame.SRCALPHA)
+    band.fill((10, 4, 20, int(170 * alpha)))
+    surface.blit(band, (0, 58))
+    if alpha > 0.25:
+        draw_text(surface, text, RENDER_WIDTH // 2, 64, color, scale=3, align="center", shadow=INK)
+        draw_text(surface, sub, RENDER_WIDTH // 2, 91, CREAM, align="center", shadow=INK)
 
 
 def draw_atmosphere(surface, value, time):

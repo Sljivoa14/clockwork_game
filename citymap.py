@@ -21,12 +21,12 @@ from data.territory import MAP_PLACES
 from factions import relation
 from menu import QuitGame, draw_help
 from pixelfont import draw_text
-from settings import FPS, MAX_DT, RENDER_WIDTH, INK, CREAM, MUTED, GOLD, GREEN, RED
+from settings import RENDER_WIDTH, INK, CREAM, MUTED, GOLD, GREEN, RED
 from ui import draw_panel, darken
 from world import tile_center
 
 PLACE = {kind: (letter, color, label, info) for kind, letter, color, label, info in MAP_PLACES}
-BUILDING_PLACES = ["stadium", "office", "warehouse", "supplier", "gearshop", "fanshop", "station",
+BUILDING_PLACES = ["stadium", "supplier", "gearshop", "fanshop", "station",
                    "hospital", "police", "garage"]
 ZOOMS = [1.0, 2.0, 3.0]
 MAP_AREA = pygame.Rect(4, 16, 216, 156)
@@ -55,6 +55,9 @@ def places(game):
     home = game.home_building()
     if home:
         add("home", *tile_center(home["front"]))
+    job = game.job_building()
+    if job:
+        add("work", *tile_center(job["front"]), "YOUR JOB: " + game.job()["place"])
     for building in city.buildings:
         style = building["style"]
         x, y = tile_center(building["front"])
@@ -216,7 +219,7 @@ def map_screen(display, game):
             selected = i
             break
     while True:
-        time += min(display.clock.tick(FPS) / 1000, MAX_DT)
+        time += display.frame()
         mouse_click = None
         step = 0
         for event in pygame.event.get():

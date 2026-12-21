@@ -71,7 +71,7 @@ def _mission(canvas, area, game, time):
     mission = game.story.current()
     y = area.y + 4
     if mission:
-        draw_text(canvas, "FROM: " + mission["from"], area.x + 4, y, MUTED)
+        draw_text(canvas, "FROM: " + game.story.sender(), area.x + 4, y, MUTED)
         draw_text(canvas, mission["title"], area.x + 4, y + 12, GOLD, scale=2)
         y += 34
         for line in wrap(game.story.text(), area.width - 10):

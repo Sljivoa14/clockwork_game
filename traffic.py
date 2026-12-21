@@ -29,7 +29,11 @@ from vehicle import Vehicle, CIVIL_TYPES, TRAFFIC_WEIGHTS, CAR_TYPES
 
 T = TILE_SIZE
 TURN_LEAD = 6           # the curve through a crossing starts this far before it
-STOP_BRAKE = 170        # how hard computer drivers like to brake
+STOP_BRAKE = 220        # how hard computer drivers like to brake
+CITY_SPEED = (125, 160) # pixels per second: how fast normal drivers go (you sprint ~145)
+CHASE_SPEED = 230       # police cars on the way to you
+CURVE_SPEED = 70        # how fast drivers take a corner (police: a bit faster)
+ACCELERATE = 135
 CYCLE = 17.0            # seconds for one full round of the traffic lights
 
 
@@ -113,7 +117,7 @@ class TrafficAI:
         self.node, self.dir = node, direction
         self.chase = chase
         top = car.spec["top"]
-        self.cruise = 150 if chase else rng.uniform(0.42, 0.52) * top
+        self.cruise = CHASE_SPEED if chase else min(0.8 * top, rng.uniform(*CITY_SPEED))
         self.v = self.cruise * 0.6
         self.blocked = 0.0       # seconds we've been stuck behind another car
         self.ghost = 0.0         # seconds we ignore other cars (gets us unstuck)
@@ -189,7 +193,7 @@ class TrafficAI:
         car = self.car
         target = self.cruise
         if self.curve_s is not None and self.s > self.curve_s - 26:
-            target = min(target, 70 if self.chase else 50)
+            target = min(target, CURVE_SPEED * (1.35 if self.chase else 1))
 
         # Red (or almost red) light ahead?
         if self.stop_s is not None:
@@ -215,7 +219,7 @@ class TrafficAI:
         self.ghost = max(0.0, self.ghost - dt)
 
         if self.v < target:
-            self.v = min(target, self.v + 95 * dt)
+            self.v = min(target, self.v + ACCELERATE * dt)
         else:
             self.v = max(target, self.v - 320 * dt)
         car.braking = self.v < target - 5 or target < 5

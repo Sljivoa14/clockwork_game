@@ -11,7 +11,7 @@ you change ONE number instead of hunting through every file.
 import os
 
 GAME_TITLE = "PIXEL CITY"
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 # Full paths, so the game also starts when run from another folder
 GAME_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -61,12 +61,13 @@ STAMINA_DRAIN = 30       # per second while sprinting
 STAMINA_REGEN = 18       # per second while not sprinting
 KNOCKBACK_FADE = 9       # how fast a push wears off
 CAMERA_SMOOTHNESS = 8    # higher = the camera sticks closer to you
+CAR_LOOK_AHEAD = 70      # pixels the camera looks ahead of a fast car
 
 # --- People in the streets ---
 # Only the part of the city around you is alive: people appear a bit
 # outside the screen and disappear when you are far away (like in GTA).
-PEDESTRIANS = 60         # how many people walk around you
-PATROL_COPS = 3          # cops walking their round, even without stars
+PEDESTRIANS = 46         # how many people walk around you
+PATROL_COPS = 1          # cops walking their round, even without stars
 ACTIVE_RADIUS = 26       # tiles: new people appear within this distance
 DESPAWN_RADIUS = 36      # tiles: people farther away than this disappear
 NPC_MAX_HP = 70
@@ -85,7 +86,7 @@ TRAFFIC_CARS = 16        # cars driving around you
 CAR_SPAWN_MIN = 230      # pixels: traffic appears at least this far away...
 CAR_SPAWN_MAX = 520      # ...and at most this far
 CAR_DESPAWN = 680        # pixels: traffic farther away than this disappears
-CAR_HIT_DAMAGE = 0.32    # damage to a person per pixel/second of car speed
+CAR_HIT_DAMAGE = 0.22    # damage to a person per pixel/second of car speed
 CAR_ENTER_REACH = 10     # pixels between you and a car to get in
 
 # --- Combat ---
@@ -102,7 +103,7 @@ COP_PUNCH_DAMAGE = 9
 WANTED_MAX = 5
 # (what each crime costs, how far cops see, chases: data/police.py)
 WITNESS_RANGE = 120       # pixels: civilians see crimes this close
-CALL_TIME = 3.5           # seconds a witness needs to phone the police
+CALL_TIME = 5.0           # seconds a witness needs to phone the police
 BUST_TIME = 1.6           # seconds a cop must hold you to arrest you
 BUST_MAX_STARS = 2        # with more stars, cops fight instead of arresting
 RIOT_STARS = 3            # with this many stars, cops hit harder

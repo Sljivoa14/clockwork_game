@@ -1,4 +1,4 @@
-# Pixel City Ultras (v0.7.0)
+# Pixel City Ultras (v0.8.0)
 
 A small top-down open world about life as a football ultra, built with
 Python + Pygame. Pick a character, a country and a club. Live in your own
@@ -33,25 +33,65 @@ PLAY -> choose a character. Every character has their own save
 country -> choose a club. You wake up in your apartment in your club's
 part of the city.
 
+Every character has a job and a skill:
+
+| Character | Job | Skill |
+|-----------|-----|-------|
+| VIC, the old school | warehouse | THE VOICE: chants come back faster, the end sings louder |
+| ROXY, the organizer | office | THE ARTIST: tifos twice as fast, tifo kits cost less |
+| BRUNO, the fighter | warehouse | IRON CHIN: 20% less damage |
+| JUNO, the hustler | office | SMOOTH TALKER: buyers pay 25% more and say yes more often |
+
+## The story
+
+Missions come one after the other, sent by the people in your life: your
+mum, your boss, your old friend DANI, the capo of your group (every group's
+capo has a name) and, later, the leader of the rival firm. After a mission
+someone tells you what happened next.
+
+Some missions can only be done at a **match** (chant at a match, raise your
+tifo, an away day, the clash, the derby, a cup night abroad). If the match
+ends and you didn't do it, or you spend the match day in a police cell or a
+hospital bed, you see **MISSION FAILED** and try again at the next match
+(the message tells you when that is).
+
+## Your job
+
+Your job is in ONE building in your home city (W on the map). The other
+offices and warehouses are locked. Go there between 07:00 and 16:00, sit at
+YOUR DESK and press E: a shift of tasks (press the arrow key the screen
+shows). One shift a day. Every day in a row you come to work pays 5% more
+(up to +30%). Talk to your boss to hear how you're doing.
+
 ## The streets
 
-* Every club's ultras live in their **zone**, around their pub. You only
-  meet rival fans outside their zone when they come looking for a fight.
-* While you hang around your own zone, a rival firm sometimes **raids** it.
-  Beat them all to defend your streets (+respect). Your crew and the local
-  fans fight with you, and the raiders spread out over all of you.
-* Hostile ultras (rivals, or two clubs of the same city) fight each other
-  on sight, also without you: street fights become real group brawls.
-  Friends of a group (like Lazio and Inter) never fight.
+* Life is mostly normal: people walk to work and to the shops, meet a
+  friend and chat, wait at the traffic lights. Fights are events, not the
+  normal.
+* Every club's ultras live in their **zone**, around their pub. Rival
+  ultras only come for you in THEIR streets, and only when they see your
+  scarf (X hides it).
+* At night, while you are in your own zone, a rival firm may **raid** it
+  (at most once a night). Beat them all to defend your streets (+respect).
+  Your crew and the local fans fight with you.
+* Hostile ultras (rivals, or two clubs of the same city) can fight each
+  other without you too, but rarely: one street fight at a time, with long
+  calm breaks. Fans on their way to a match are peaceful. Friends of a
+  group (like Lazio and Inter) never fight.
 * Press **M** (or click the minimap) for the **territory map**: every zone
   in its club's colors, and letters for the stadium, the pubs, the jobs,
   the drug rooms, the gear shop, the station... Pick a place and press
   ENTER to set a waypoint.
 * **Police** ignore you until a cop sees a crime (or a witness calls them).
-  On foot they chase you on foot; in a car, police cars chase and ram you.
-  Get out of their sight and the stars fade one by one.
-* The "earn money" missions are skipped while you have 100 or more.
+  One cop walks the streets. A chase sends one cop per star (a riot brings
+  more); in a car, police cars chase and ram you. Get out of their sight
+  and the stars fade one by one.
+* The DIRTY MONEY mission is skipped while you have 100 or more.
   You can still work or deal any time you want.
+* **Cars** are much faster than running (a hatchback about 1.5 times your
+  sprint, a sports car more than twice), and traffic drives at city speed.
+  Let go of the steering and the car lines up with the street by itself.
+  The camera looks ahead in the direction you drive.
 
 ## Controls
 
@@ -80,8 +120,7 @@ it, or hit them first to stop it.
 
 ## What there is to do
 
-- **Money, legal**: work a shift at an OFFICE or WAREHOUSE (press the arrow
-  keys the screen shows).
+- **Money, legal**: your job (see above).
 - **Money, illegal**: buy stock from the supplier in the ROOMS, then walk up
   to people and press E to sell. Watch your heat: cops, undercover buyers
   and rival ultras.
@@ -110,8 +149,8 @@ it, or hit them first to stop it.
 | `world.py` | A city: tiles, roads, buildings, path finding, painting |
 | `interior.py` | The rooms, drawn as text so you can redesign them |
 | `stadium.py` | The stadium on matchday: pitch, the packed curva, tifos, pyro |
-| `vehicle.py` | Cars: driving physics, crashes, fire |
-| `traffic.py` | Traffic lights and the computer drivers |
+| `vehicle.py` | Cars: speeds, driving physics, crashes, fire |
+| `traffic.py` | Traffic lights and the computer drivers (and how fast they drive) |
 | `population.py` | People and traffic around you, fan zones, raids, matchday crowds, the clash |
 | `crime.py` | Stars, witnesses, what cops can see, foot and car chases, arrests |
 | `combat.py` | The rules of a fight: combos, heavy attacks, blocking, parrying, dodging |
@@ -123,7 +162,7 @@ it, or hit them first to stop it.
 | `npc.py` | Civilians and ultras: walking around, fleeing, fighting, your crew |
 | `cop.py` | Cops: patrols, chasing, searching where they last saw you |
 | `league.py` | The clock, the schedule, the matches and the league table |
-| `story.py` | The missions |
+| `story.py` | The missions: names in the texts, what people say after, failing a matchday mission |
 | `savegame.py` | One save per character |
 | `lighting.py` | Day and night |
 | `phone.py` | The phone (TAB) |
@@ -132,8 +171,9 @@ it, or hit them first to stop it.
 | `ui.py` | Panels, buttons, bars, the HUD and the minimap |
 | `settings.py` | The tunable numbers (speeds, times, ranges...) |
 | `options.py` | The options from the settings menu, saved to a file |
-| `characters.py` | Who you can play as, and what everybody looks like |
-| `skyline.py`, `pixelfont.py`, `display.py`, `sprites.py` | Menu background, font, window, image loading |
+| `characters.py` | Who you can play as (job, skill, story), and what everybody looks like |
+| `skyline.py`, `pixelfont.py`, `sprites.py` | Menu background, font, image loading |
+| `display.py` | The window: vsync and even frame steps, so walking doesn't shake |
 | `assets_gen.py`, `assets_rooms.py`, `assets_city.py` | Draw all the pixel art |
 
 ### Adding a country, a city or a club
@@ -152,13 +192,14 @@ The rest of `data/`:
 | File | What you can change there |
 |------|---------------------------|
 | `weapons.py` | weapons, combos, heavy attacks, parry and block timing |
-| `factions.py` | which groups are friends, how far ultras see each other, backup |
+| `factions.py` | which groups are friends, how far ultras see each other, backup, how rare street fights are |
+| `life.py` | people meeting friends and chatting in the street |
 | `police.py` | stars for every crime, how far cops see, chases |
 | `stadium.py` | the stand layout, how full the curva is, chant moves, crowd pyro |
-| `territory.py` | zone size, the map legend, meetup times and places, raids |
+| `territory.py` | zone size, the map legend, meetup times and places, raids (when and how often) |
 | `controls.py` | the list on the CONTROLS page |
-| `economy.py` | prices and wages |
-| `missions.py` | the missions |
+| `economy.py` | prices, the two jobs (pay, boss, work hours, the bonus for days in a row) |
+| `missions.py` | the missions, who sends them, the capo names, why a mission failed |
 
 ## What's next !
 YOU MAY READ THE NEXT AddOns in the Future.plan file!

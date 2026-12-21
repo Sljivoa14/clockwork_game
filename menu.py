@@ -21,7 +21,7 @@ from pixelfont import draw_text, wrap, text_width
 from savegame import load_save
 import sound
 from settings import (
-    FPS, MAX_DT, RENDER_WIDTH, RENDER_HEIGHT, VERSION, GAME_TITLE, RANKS,
+    RENDER_WIDTH, RENDER_HEIGHT, VERSION, GAME_TITLE, RANKS,
     INK, CREAM, MUTED, GOLD, RED, GREEN, BLUE,
 )
 from sprites import load_character
@@ -82,7 +82,7 @@ def choose_button(rects, selected, actions, moved, clicked, keys=("up", "down"))
 
 
 def tick(display):
-    return min(display.clock.tick(FPS) / 1000, MAX_DT)
+    return display.frame()
 
 
 def draw_title(surface, time):
@@ -225,18 +225,22 @@ def _draw_card(canvas, card, char, active, time, has_save):
 
 def _draw_stats(canvas, char, save):
     draw_panel(canvas, (11, 140, RENDER_WIDTH - 22, 80))
-    draw_text(canvas, char["role"], 22, 148, GOLD)
-    for i, line in enumerate(wrap(char["bio"], 130)):
-        draw_text(canvas, line, 22, 161 + i * 10, CREAM)
+    draw_text(canvas, char["role"], 22, 147, GOLD)
+    lines = wrap(char["bio"], 136)[:2]
+    for i, line in enumerate(lines):
+        draw_text(canvas, line, 22, 158 + i * 9, CREAM)
+    y = 158 + len(lines) * 9 + 1
+    draw_text(canvas, "SKILL: " + char["perk"]["name"], 22, y, GREEN)
+    y += 10
     if save:
         club = CLUBS[save["club"]]
         rank = [name for need, name in RANKS if save["rep"] >= need][-1]
-        draw_scarf_icon(canvas, 22, 186, save["club"])
-        draw_text(canvas, club["short"], 40, 185, CREAM)
-        draw_text(canvas, f"DAY {save['day']}  {money(save['money'])}  {rank}", 22, 199, MUTED)
-        draw_text(canvas, CITIES[save["city"]]["name"], 22, 209, MUTED)
+        draw_scarf_icon(canvas, 22, y + 1, save["club"])
+        draw_text(canvas, f"{club['short']}  DAY {save['day']}  {money(save['money'])}", 40, y, CREAM)
+        draw_text(canvas, f"{rank}, {CITIES[save['city']]['name']}", 22, y + 10, MUTED)
     else:
-        draw_text(canvas, "NO SAVE YET: A NEW STORY", 22, 192, MUTED)
+        draw_text(canvas, "WORKS AT: " + char["job"].upper(), 22, y, MUTED)
+        draw_text(canvas, "NO SAVE YET: A NEW STORY", 22, y + 10, MUTED)
     stats = (("HEALTH", char["hp"] / 150, RED),
              ("SPEED", (char["speed"] - 0.6) / 0.6, GREEN),
              ("STAMINA", char["stamina"] / 160, BLUE),
@@ -377,8 +381,9 @@ def _turf_text(club):
 def intro_screen(display, skyline, character, club_id):
     """The character's story, letter by letter."""
     club = CLUBS[club_id]
-    lines = list(character["story"]) + ["", f"You support {club['name']}.",
-                                         f"Your group: the {club['group']}."]
+    perk = character["perk"]
+    lines = list(character["story"]) + ["", f"You support {club['name']}. Your group: the {club['group']}.",
+                                         f"Your skill, {perk['name']}: {perk['about']}"]
     text = "\n".join(lines)
     time, shown = 0.0, 0
     while True:
@@ -719,7 +724,7 @@ def pause_menu(display, options):
     rects = button_list(labels, CENTER, 96)
     selected, time = 0, 0.0
     while True:
-        time += display.clock.tick(FPS) / 1000
+        time += display.frame()
         actions, moved, clicked = read_input(display)
         if "back" in actions:
             return "resume"

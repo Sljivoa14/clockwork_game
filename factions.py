@@ -7,8 +7,10 @@ Every ultra belongs to a club. You and your crew belong to your club. Two
 clubs are ALLIES (the same club, or friends), HOSTILE (rivals, or two clubs
 of the same city) or NEUTRAL.
 
-    - hostile ultras fight each other on sight: NPCs against NPCs too, not
-      only against you, so a street fight becomes a real group brawl
+    - hostile ultras can fight each other: NPCs against NPCs too, not only
+      against you, so a street fight becomes a real group brawl. But it is
+      rare (one at a time, with long calm breaks): life is mostly normal
+    - rival ultras come for you only in their own streets (TURF_ONLY)
     - whoever gets into a fight calls their friends close by (BACKUP)
     - a fighter picks the closest enemy, but people who are already being
       beaten up by others count as farther away: the fight spreads out
@@ -20,7 +22,7 @@ of the same city) or NEUTRAL.
 from data.clubs import CLUBS
 from data.factions import (
     FRIENDSHIPS, SIGHT, BACKUP_RANGE, GANG_LIMIT, NEXT_TARGET_RANGE, CROWD_PENALTY,
-    STREET_FIGHT_CHANCE,
+    STREET_FIGHT_CHANCE, STREET_FIGHT_COOLDOWN, TURF_ONLY,
 )
 
 FRIENDS = {frozenset(pair) for pair in FRIENDSHIPS}
@@ -121,18 +123,35 @@ def look_for_trouble(npc, game):
     """
     if npc.stays or npc.leader or no_fighting_here(game):
         return False
+    organized = npc.clash or npc.raid
+    if getattr(npc, "peaceful", False) and not organized:      # on the way to the match
+        return False
     target = choose_target(npc, game, SIGHT)
     if target is None:
         return False
     if target is game.player:
-        if npc.brave or game.friends_nearby(npc) >= 1 or npc.clash or npc.raid:
+        their_turf = game.scene.is_city and game.scene.zone_of(game.player.tile()) == npc.club
+        if organized or target in npc.grudges or (
+                (their_turf or not TURF_ONLY) and (npc.brave or game.friends_nearby(npc) >= 1)):
             npc.say("OI!", 1.0)
             npc.fight(target)
             game.rivals_spotted_you(npc)
             return True
-        npc.scare(target.x, target.y)
+        if npc.rng.random() < 0.1:
+            npc.say(npc.rng.choice(("WRONG COLORS, MATE", "NOT HERE...", "WE SEE YOU")), 1.5)
         return False
-    if npc.clash or npc.raid or npc.rng.random() < STREET_FIGHT_CHANCE:
+    if organized or target in npc.grudges:
+        start = True
+    else:
+        # Two groups that hate each other met by chance: usually just stares
+        # and words. Only once in a while it really kicks off.
+        start = (game.time >= getattr(game, "street_fight_ready", 0.0)
+                 and npc.rng.random() < STREET_FIGHT_CHANCE)
+        if start:
+            game.street_fight_ready = game.time + STREET_FIGHT_COOLDOWN
+        elif npc.rng.random() < 0.04:
+            npc.say(npc.rng.choice(("WHAT ARE YOU LOOKING AT?", "LATER...", "YOUR TIME WILL COME")), 1.5)
+    if start:
         npc.say("OI!", 1.0)
         npc.fight(target)
         call_backup(game, npc.club, npc.x, npc.y)

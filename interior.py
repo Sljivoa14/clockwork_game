@@ -12,6 +12,7 @@ one tile. You can redesign a room by moving the letters around!
     b bed      o sofa     O old sofa  t table    v tv       p plant
     f fridge   s stove    h shelf     c counter  r register l stool
     d desk     n cabinet  k crate     a barrel   x stash table
+    y YOUR desk (at your job)
     P pool table          T beer taps g club flag
     C cell bars           H hospital bed         R gear rack
     S scarf rack          B departure board      e waiting seats
@@ -41,9 +42,9 @@ FURNITURE = {
     "r": "register", "l": "stool", "d": "desk", "n": "cabinet", "k": "crate",
     "a": "barrel", "x": "stash", "P": "pool", "T": "taps", "g": "flagstand",
     "C": "cell", "H": "hospital_bed", "R": "gear_rack", "S": "scarf_rack",
-    "B": "board", "e": "seats",
+    "B": "board", "e": "seats", "y": "desk",
 }
-WIDE = set("ohdxPRSBe")
+WIDE = set("ohdxPRSBey")
 TALL = set("bH")
 WALL_ROWS = 2        # the back wall is two tiles high
 
@@ -87,26 +88,26 @@ ROOMS = {
     "office": {
         "name": "OFFICE", "floor": "floor_carpet", "wall": "wall_office",
         "map": ["nn..p....nnn.p",
-                "..............",
-                "d_..d_..d_..d_",
+                "....@.........",
+                "d_..d_..d_..y_",
                 "..............",
                 "d_..d_..d_..d_",
                 "..............",
                 "p.....M......p"],
         "windows": [2, 5], "posters": [8, 12],
-        "spots": {"d": {"type": "shift", "job": "office"}}, "people": 4,
+        "spots": {"y": {"type": "shift", "job": "office"}}, "people": 4,
     },
     "warehouse": {
         "name": "WAREHOUSE", "floor": "floor_concrete", "wall": "wall_bunker",
-        "map": ["kk.kk.d_.kk.",
-                "............",
+        "map": ["kk.kk.y_.kk.",
+                "...@........",
                 "k.aa......a.",
                 "...kk..kk...",
                 "a...........",
                 "kk.......kkk",
                 ".....M......"],
         "windows": [], "posters": [4],
-        "spots": {"d": {"type": "shift", "job": "warehouse"}}, "people": 2,
+        "spots": {"y": {"type": "shift", "job": "warehouse"}}, "people": 3,
     },
     "supplier": {
         "name": "BACK ROOM", "floor": "floor_wood", "wall": "wall_tenement",

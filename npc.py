@@ -29,6 +29,7 @@ import combat
 import factions
 from data.clubs import CLUBS
 from data.factions import CHECK_EVERY
+from data.life import CHAT, REPLIES, CHAT_RATE, CHAT_DISTANCE
 from data.weapons import NPC_PUNCH, NPC_HEAVY, NPC_HEAVY_CHANCE
 from pixelfont import draw_text
 from settings import (
@@ -70,6 +71,7 @@ class NPC(Actor):
         self.leader = None          # the player, if we're in the crew
         self.gone = False           # walked into a building
         self.bubble, self.bubble_timer = None, 0.0
+        self.reply = None               # (seconds, words): answering someone who talked to us
         self.stuck_timer, self.repath_timer = 0.0, 0.0
         self.block_timer = 0.0
         self.ask_timer = 0.0        # dealing: time before you can ask again
@@ -178,7 +180,7 @@ class NPC(Actor):
         if self.wait > 0:
             self.wait -= dt
             self.steer(0, 0, dt)
-            if self.rng.random() < 0.4 * dt:             # look around
+            if not self._chat(dt, game) and self.rng.random() < 0.4 * dt:     # look around
                 self.facing = self.rng.choice(("down", "left", "right", "up"))
             return
         if self.goal is not None:                        # we arrived
@@ -195,6 +197,45 @@ class NPC(Actor):
         else:
             self.path = path
             self.goal = {"door": door, "stay": stay}
+
+    def _chat(self, dt, game):
+        """Standing around: answer, or say something to someone close by.
+        Returns True if we are talking."""
+        if self.reply:
+            seconds, words = self.reply
+            seconds -= dt
+            self.reply = (seconds, words) if seconds > 0 else None
+            if seconds <= 0:
+                self.say(words, 1.6)
+            return True
+        if self.bubble_timer > 0 or self.kind not in ("civ", "ultra") or self.rng.random() > CHAT_RATE * dt:
+            return False
+        friend = None
+        for other in game.scene.npcs:
+            if other is not self and other.alive and other.wait > 1.5 and other.kind == self.kind \
+                    and not other.enemy and not other.path and other.bubble_timer <= 0 \
+                    and abs(other.x - self.x) < CHAT_DISTANCE and abs(other.y - self.y) < CHAT_DISTANCE:
+                friend = other
+                break
+        if friend is None:
+            return False
+        minute = game.clock.minute
+        if self.kind == "ultra":
+            topic = "ultra"
+        elif game.match_here() and 10 * 60 <= minute < 18 * 60:
+            topic = "matchday"
+        elif minute >= 22 * 60 or minute < 4 * 60:
+            topic = "night"
+        else:
+            topic = "civ"
+        short = CLUBS[self.club]["short"] if self.club else ""
+        self.say(self.rng.choice(CHAT[topic]).format(short=short), 1.8)
+        self.face(friend.x - self.x, friend.y - self.y)
+        friend.face(self.x - friend.x, self.y - friend.y)
+        friend.reply = (1.7, self.rng.choice(REPLIES))
+        self.wait = max(self.wait, 3.5)
+        friend.wait = max(friend.wait, 3.5)
+        return True
 
     def _walk_path(self, dt, game):
         scene = game.scene
