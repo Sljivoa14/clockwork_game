@@ -20,6 +20,7 @@ DEFAULTS = {
     "scanlines": False,
     "screen_shake": True,
     "show_fps": False,
+    "sound": True,
     "character": PLAYABLE[0]["id"],
 }
 
@@ -31,6 +32,7 @@ CHOICES = {
     "scanlines": [False, True],
     "screen_shake": [False, True],
     "show_fps": [False, True],
+    "sound": [False, True],
     "character": [char["id"] for char in PLAYABLE],
 }
 

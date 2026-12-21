@@ -5,24 +5,33 @@ The inside of buildings. Every room is drawn below as text: one letter is
 one tile. You can redesign a room by moving the letters around!
 
     .  floor               M  doormat (where you come in and go out)
-    @  shopkeeper          _  right half of a wide piece of furniture
+    @  shopkeeper          &  the capo (boss) of an ultras group
+    _  right half of a wide piece of furniture
     |  lower half of a bed
 
-    b bed   o sofa    O old sofa  t table  v tv       p plant   f fridge
-    s stove h shelf   c counter   r register          l stool   d desk
-    n cabinet         k crate     a barrel x stash table
+    b bed      o sofa     O old sofa  t table    v tv       p plant
+    f fridge   s stove    h shelf     c counter  r register l stool
+    d desk     n cabinet  k crate     a barrel   x stash table
+    P pool table          T beer taps g club flag
+    C cell bars           H hospital bed         R gear rack
+    S scarf rack          B departure board      e waiting seats
 
-Sofas, shelves, desks and stash tables are two tiles wide, so they need a _
-to their right. Below the map, "spots" says what you can do at a letter.
+Pool tables, sofas, shelves, desks, racks, boards and seats are two tiles
+wide, so they need a _ to their right. Under "spots" it says what you can
+do at a letter (game.py does it when you press E).
 """
 
 import random
 
 import pygame
 
+from characters import CIVILIANS, ultra_looks
+from cop import Cop
+from data.clubs import CLUBS
+from data.countries import CITIES
 from npc import NPC
-from characters import CIVILIANS
-from settings import TILE_SIZE, INK, BLACK
+from pixelfont import draw_text, text_width
+from settings import TILE_SIZE, INK, BLACK, CREAM
 from sprites import load_image
 from world import TileMap
 
@@ -30,19 +39,17 @@ FURNITURE = {
     "b": "bed", "o": "sofa", "O": "sofa_old", "t": "table", "v": "tv",
     "p": "plant", "f": "fridge", "s": "stove", "h": "shelf", "c": "counter",
     "r": "register", "l": "stool", "d": "desk", "n": "cabinet", "k": "crate",
-    "a": "barrel", "x": "stash",
+    "a": "barrel", "x": "stash", "P": "pool", "T": "taps", "g": "flagstand",
+    "C": "cell", "H": "hospital_bed", "R": "gear_rack", "S": "scarf_rack",
+    "B": "board", "e": "seats",
 }
+WIDE = set("ohdxPRSBe")
+TALL = set("bH")
 WALL_ROWS = 2        # the back wall is two tiles high
 
-# What you can do inside. "type" is job, rest or meal.
-OFFICE_JOB = {"type": "normal", "name": "OFFICE SHIFT", "pay": 40, "xp": 10, "wanted": 0}
-STORE_JOB = {"type": "normal", "name": "STORE JOB", "pay": 30, "xp": 8, "wanted": 0}
-WEED_DEAL = {"type": "illegal", "name": "WEED DEAL", "pay": 55, "xp": 12, "wanted": 1}
-BLACK_MARKET = {"type": "illegal", "name": "BLACK MARKET RUN", "pay": 70, "xp": 15, "wanted": 1}
-
 ROOMS = {
-    "flat": {
-        "name": "APARTMENT", "floor": "floor_wood", "wall": "wall_home",
+    "home": {
+        "name": "HOME", "floor": "floor_wood", "wall": "wall_home",
         "map": ["sf.t..h_..pb",
                 "...........|",
                 "............",
@@ -50,8 +57,8 @@ ROOMS = {
                 "............",
                 "...v.....t.l",
                 ".....M......"],
-        "rug": ("rug", 7, 2), "windows": [3, 8], "posters": [5], "spots": {"b": {"type": "rest"}},
-        "people": 1,
+        "rug": ("rug", 7, 2), "windows": [3, 8], "posters": [5], "banner": 1,
+        "spots": {"b": {"type": "sleep"}, "f": {"type": "fridge"}}, "people": 0,
     },
     "diner": {
         "name": "DINER", "floor": "floor_check", "wall": "wall_diner",
@@ -62,18 +69,8 @@ ROOMS = {
                 "..........t.t.",
                 "..............",
                 "t..t..M...p..p"],
-        "windows": [8, 11], "posters": [5], "spots": {"r": {"type": "meal"}}, "people": 3,
-    },
-    "office": {
-        "name": "OFFICE", "floor": "floor_carpet", "wall": "wall_office",
-        "map": ["nn..p....nnn.p",
-                "..............",
-                "d_..d_..d_..d_",
-                "..............",
-                "d_..d_..d_..d_",
-                "..............",
-                "p.....M......p"],
-        "windows": [2, 5], "posters": [8, 12], "spots": {"d": OFFICE_JOB}, "people": 4,
+        "windows": [8, 11], "posters": [5],
+        "spots": {"r": {"type": "food", "food": "meal"}}, "people": 3,
     },
     "shop": {
         "name": "MARKET", "floor": "floor_tiles", "wall": "wall_shop",
@@ -84,9 +81,34 @@ ROOMS = {
                 "..............",
                 "h_.h_....h_...",
                 "......M......p"],
-        "windows": [10], "posters": [4, 5], "spots": {"r": STORE_JOB}, "people": 3,
+        "windows": [10], "posters": [4, 5],
+        "spots": {"r": {"type": "food", "food": "snack"}}, "people": 3,
     },
-    "tenement": {
+    "office": {
+        "name": "OFFICE", "floor": "floor_carpet", "wall": "wall_office",
+        "map": ["nn..p....nnn.p",
+                "..............",
+                "d_..d_..d_..d_",
+                "..............",
+                "d_..d_..d_..d_",
+                "..............",
+                "p.....M......p"],
+        "windows": [2, 5], "posters": [8, 12],
+        "spots": {"d": {"type": "shift", "job": "office"}}, "people": 4,
+    },
+    "warehouse": {
+        "name": "WAREHOUSE", "floor": "floor_concrete", "wall": "wall_bunker",
+        "map": ["kk.kk.d_.kk.",
+                "............",
+                "k.aa......a.",
+                "...kk..kk...",
+                "a...........",
+                "kk.......kkk",
+                ".....M......"],
+        "windows": [], "posters": [4],
+        "spots": {"d": {"type": "shift", "job": "warehouse"}}, "people": 2,
+    },
+    "supplier": {
         "name": "BACK ROOM", "floor": "floor_wood", "wall": "wall_tenement",
         "map": ["k.f...x_..ka",
                 "......@...k.",
@@ -95,18 +117,92 @@ ROOMS = {
                 "........O_..",
                 ".t..v.......",
                 ".....M....a."],
-        "rug": ("rug_blue", 4, 3), "windows": [], "posters": [4, 9], "spots": {"x": WEED_DEAL}, "people": 2,
+        "rug": ("rug_blue", 4, 3), "windows": [], "posters": [4, 9],
+        "spots": {"x": {"type": "supplier"}}, "people": 1,
     },
-    "brutalist": {
-        "name": "DEPOT", "floor": "floor_concrete", "wall": "wall_bunker",
-        "map": ["kk.aa...kkk.h_",
-                "k...........@.",
-                "....kk....x_..",
-                "a...k.........",
-                "......a..kk...",
-                "kk........k.aa",
-                "k.....M......a"],
-        "windows": [], "posters": [6], "spots": {"x": BLACK_MARKET}, "people": 2,
+    "pub": {
+        "name": "PUB", "floor": "floor_wood", "wall": "wall_pub",
+        "map": ["n.f..@...g.h_",
+                "ccTTcc.......",
+                "l.l.l...P_...",
+                ".............",
+                "t..t..&..t...",
+                ".............",
+                "O_....M....p."],
+        "windows": [], "posters": [], "banner": 3,
+        "spots": {"T": {"type": "bar"}, "t": {"type": "craft_tifo"}}, "people": 3,
+    },
+    "fanshop": {
+        "name": "FAN SHOP", "floor": "floor_tiles", "wall": "wall_shop",
+        "map": ["S_S_..S_.p.f",
+                "..........@.",
+                ".........rcc",
+                "S_.S_.......",
+                "............",
+                "S_.S_...h_..",
+                "......M....."],
+        "windows": [8], "posters": [], "banner": 2,
+        "spots": {"r": {"type": "shop", "shop": "fan"}}, "people": 2,
+    },
+    "gearshop": {
+        "name": "GEAR SHOP", "floor": "floor_concrete", "wall": "wall_tenement",
+        "map": ["R_R_..R_.n.a",
+                "..........@.",
+                ".........rcc",
+                "k.R_.R_.....",
+                "............",
+                "a........k.k",
+                "......M....."],
+        "windows": [], "posters": [5],
+        "spots": {"r": {"type": "shop", "shop": "gear"}}, "people": 1,
+    },
+    "police": {
+        "name": "POLICE STATION", "floor": "floor_tiles", "wall": "wall_police",
+        "map": ["C.C.C..n.nn.",
+                "..@.........",
+                "cccrcc..d_..",
+                "............",
+                "e_..e_.....p",
+                "............",
+                "p.....M....."],
+        "windows": [9], "posters": [7],
+        "spots": {"r": {"type": "police"}}, "people": 0, "cops": 2,
+    },
+    "hospital": {
+        "name": "HOSPITAL", "floor": "floor_tiles", "wall": "wall_white",
+        "map": ["H.H.H..n.p.f",
+                "|.|.|.......",
+                "..@.........",
+                "cccrcc......",
+                "............",
+                "e_..e_..e_.p",
+                "......M....."],
+        "windows": [8, 10], "posters": [6],
+        "spots": {"r": {"type": "hospital"}}, "people": 2,
+    },
+    "station": {
+        "name": "STATION", "floor": "floor_concrete", "wall": "wall_police",
+        "map": ["B_..B_..p..n",
+                "..........@.",
+                ".........rcc",
+                "............",
+                "e_.e_.e_....",
+                "............",
+                "p.....M....p"],
+        "windows": [7], "posters": [],
+        "spots": {"r": {"type": "travel"}, "B": {"type": "travel"}}, "people": 4,
+    },
+    "hotel": {
+        "name": "HOTEL", "floor": "floor_carpet", "wall": "wall_home",
+        "map": ["p.h_...v.b.p",
+                ".........|..",
+                "..@.........",
+                "crcc........",
+                "............",
+                "o_...t..o_..",
+                "......M....."],
+        "windows": [5, 10], "posters": [],
+        "spots": {"r": {"type": "hotel"}, "b": {"type": "hotel"}}, "people": 1,
     },
 }
 
@@ -115,18 +211,25 @@ class Interior(TileMap):
     def __init__(self, building):
         self.building = building
         self.design = ROOMS[building["style"]]
+        self.club = building.get("club")
         self.rows = self.design["map"]
         columns = len(self.rows[0])
         self.solid = [[True] * columns for _ in range(WALL_ROWS)]
-        self.solid += [[letter not in ".M@" for letter in row] for row in self.rows]
+        self.solid += [[letter not in ".M@&" for letter in row] for row in self.rows]
         self.finish()
 
-        self.rng = random.Random(building["number"])   # same people every visit
+        self.rng = random.Random(building["number"] * 31 + len(building["city"]))
         self.exit_tile = self._find("M")
         self.spots = {}             # tile -> what you can do there
         self._paint_room()
         self._place_furniture()
         self._invite_people()
+
+    @property
+    def name(self):
+        if self.building["style"] == "pub":
+            return CLUBS[self.club]["short"] + " PUB"
+        return self.design["name"]
 
     def _find(self, wanted):
         for y, row in enumerate(self.rows):
@@ -160,8 +263,41 @@ class Interior(TileMap):
             self.ground.blit(light, (x * T - 5, (WALL_ROWS + 1) * T))
         for x in self.design["posters"]:
             self.ground.blit(load_image("rooms", "poster"), (x * T + 2, 7))
+        self._paint_banners()
         mat_x, mat_y = self.exit_tile
         self.ground.blit(load_image("rooms", "mat"), (mat_x * T, mat_y * T))
+
+    def _paint_banners(self):
+        """Club banners on the wall: in pubs, fan shops and at home."""
+        count = self.design.get("banner", 0)
+        if not count:
+            return
+        clubs = [self.club] * count if self.club else []
+        if self.building["style"] == "fanshop":
+            clubs = list(CITIES[self.building["city"]]["clubs"])
+        if self.building["style"] == "home":
+            clubs = [self.building.get("fan_of")] if self.building.get("fan_of") else []
+        x = TILE_SIZE
+        for club in clubs[:count]:
+            while x // TILE_SIZE in self.design["windows"] or x // TILE_SIZE + 1 in self.design["windows"]:
+                x += TILE_SIZE
+            if x > self.pixel_width() - 40:
+                break
+            self.paint_banner(self.ground, x, 5, club)
+            x += 4 * TILE_SIZE
+
+    @staticmethod
+    def paint_banner(surface, x, y, club):
+        main, second = CLUBS[club]["colors"]
+        text = CLUBS[club]["short"]
+        width = max(28, text_width(text) + 8)
+        pygame.draw.rect(surface, INK, (x - 1, y - 1, width + 2, 17))
+        for k in range(0, width, 4):
+            surface.fill(main if k // 4 % 2 == 0 else second, (x + k, y, min(4, width - k), 15))
+        surface.fill(main, (x, y + 4, width, 7))
+        draw_text(surface, text, x + width // 2, y + 4, second, align="center")
+        surface.fill(INK, (x + 2, y - 3, 1, 3))
+        surface.fill(INK, (x + width - 3, y - 3, 1, 3))
 
     def _place_furniture(self):
         T = TILE_SIZE
@@ -171,8 +307,8 @@ class Interior(TileMap):
                     continue
                 y = row + WALL_ROWS
                 image = load_image("rooms", FURNITURE[letter])
-                wide = 2 if letters[x + 1:x + 2] == "_" else 1
-                tall = 2 if letter == "b" else 1
+                wide = 2 if letter in WIDE else 1
+                tall = 2 if letter in TALL else 1
                 foot = (y + tall) * T
                 left = x * T + (wide * T - image.get_width()) // 2
                 self.sprites.append((foot - 3, image, left, foot - image.get_height()))
@@ -180,29 +316,46 @@ class Interior(TileMap):
                     for dx in range(wide):
                         for dy in range(tall):
                             self.spots[(x + dx, y + dy)] = self.design["spots"][letter]
+                if letter == "g" and self.club:            # the club's flag
+                    main, second = CLUBS[self.club]["colors"]
+                    top = foot - image.get_height() + 2
+                    self.flag = (x * T + 8, top)
+                    for k in range(8):
+                        self.sprites.append((foot - 2, self._flag_piece(main if k < 4 else second),
+                                             x * T + 9, top + k))
+
+    @staticmethod
+    def _flag_piece(color):
+        piece = pygame.Surface((7, 1))
+        piece.fill(color)
+        return piece
 
     def _invite_people(self):
         looks = [char["id"] for char in CIVILIANS]
         self.rng.shuffle(looks)      # deal them out, so nobody is dressed the same
         keeper = self._find("@")
         if keeper:
-            self.npcs.append(NPC(keeper, looks.pop(), self.rng, stays=True))
+            self.npcs.append(NPC(keeper, looks.pop(), self.rng, kind="keeper"))
+        capo = self._find("&")
+        if capo and self.club:
+            self.npcs.append(NPC(capo, ultra_looks(self.club)[0], self.rng, kind="capo", club=self.club))
         # Everyone else stands somewhere you can walk to
         reachable = [tile for tile, steps in self.distances_to(*self.exit_tile).items() if steps > 3]
-        for tile in self.rng.sample(reachable, self.design["people"]):
-            self.npcs.append(NPC(tile, looks.pop(), self.rng))
+        self.rng.shuffle(reachable)
+        for _ in range(self.design.get("cops", 0)):
+            cop = Cop(reachable.pop(), self.rng, patrol=True)
+            cop.stays = True
+            self.npcs.append(cop)
+        for _ in range(self.design["people"]):
+            if self.building["style"] == "pub" and self.club:
+                look = self.rng.choice(ultra_looks(self.club))
+                self.npcs.append(NPC(reachable.pop(), look, self.rng, kind="ultra", club=self.club))
+            else:
+                self.npcs.append(NPC(reachable.pop(), looks.pop(), self.rng))
 
     # ── While playing ─────────────────────────────────────────────────────────
 
-    def spot_near(self, tile):
-        """What can you do from this tile? Returns None if nothing."""
-        x, y = tile
-        for near in ((x, y - 1), (x - 1, y), (x + 1, y), (x, y + 1)):
-            if near in self.spots:
-                return self.spots[near]
-        return None
-
-    def draw_ground(self, surface, camera_x, camera_y):
+    def draw_ground(self, surface, camera_x, camera_y, time=0.0):
         surface.fill(BLACK)
         frame = pygame.Rect(-camera_x, -camera_y, self.pixel_width(), self.pixel_height())
         pygame.draw.rect(surface, (74, 58, 78), frame.inflate(12, 12))

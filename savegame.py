@@ -1,0 +1,89 @@
+"""
+savegame.py
+-----------
+Every character has their own story, saved in saves/<character>.json.
+Starting a NEW STORY with a character replaces only that character's save.
+
+The game saves itself when you sleep in your bed or a hotel, when you finish
+a mission, when you travel, and when you go back to the main menu.
+"""
+
+import json
+import os
+
+from data.clubs import CLUBS
+from data.economy import START_MONEY
+from league import new_league_data, new_respect
+from settings import SAVE_DIR, START_MINUTE
+
+VERSION = 1
+
+
+def save_path(char_id):
+    return os.path.join(SAVE_DIR, f"{char_id}.json")
+
+
+def new_save(char_id, country, club, character=None):
+    """A fresh story."""
+    extra = (character or {}).get("start", {})
+    return {
+        "version": VERSION,
+        "character": char_id,
+        "country": country,
+        "club": club,
+        "home_city": CLUBS[club]["city"],
+        "city": CLUBS[club]["city"],
+        "day": 1,
+        "minute": START_MINUTE,
+        "money": START_MONEY + extra.get("money", 0),
+        "rep": 0,
+        "hp": 9999,                        # = full health
+        "weapons": dict(extra.get("weapons", {})),
+        "items": dict(extra.get("items", {})),
+        "stock": {},
+        "show_colors": True,
+        "mission": 0,
+        "progress": 0,
+        "tags": {},
+        "league": new_league_data(country),
+        "respect": new_respect(),
+        "stats": {"matches": 0, "away": 0, "kos": 0, "clashes": 0, "tifos": 0, "pyro": 0,
+                  "earned_legal": 0, "earned_illegal": 0, "arrests": 0, "hospital": 0},
+        "next_shift": 0,
+        "next_rest": 0,
+        "car": {"kind": extra.get("car", "hatch"), "color": 0},
+    }
+
+
+def load_save(char_id):
+    """The saved story of this character, or None if there is none (or it's broken)."""
+    try:
+        with open(save_path(char_id), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("club") not in CLUBS:
+        return None
+    # Fill in anything an older save doesn't have yet
+    fresh = new_save(char_id, data.get("country", "germany"), data["club"])
+    for key, value in fresh.items():
+        if key not in data or isinstance(value, dict) != isinstance(data[key], dict):
+            data[key] = value
+    return data
+
+
+def write_save(data):
+    try:
+        os.makedirs(SAVE_DIR, exist_ok=True)
+        with open(save_path(data["character"]), "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+    except OSError as error:
+        print("Could not save the game:", error)
+
+
+def save_summary(char_id):
+    """A short description for the character screen, or None."""
+    data = load_save(char_id)
+    if data is None:
+        return None
+    return data

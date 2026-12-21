@@ -1,8 +1,18 @@
 """
 player.py
 ---------
-The player: keyboard movement with sprinting, the knife, the gun, health,
-money, XP and jobs. Walking physics come from actor.py.
+The player: keyboard movement with sprinting, fighting, and everything you
+carry: money, weapons, ultras gear and stock to sell. Walking physics come
+from actor.py, the rules of a fight from combat.py.
+
+Fighting:
+    light attack   SPACE / left click. Tap again while the last swing ends
+                   for a COMBO (jab, jab, FINISHER with fists)
+    heavy attack   F / right click: a kick, or a power swing with a weapon.
+                   Slow to start, but it breaks blocks
+    block / parry  hold Q. Start blocking just before a hit lands: PARRY
+    dodge          C: a roll, nothing can hit you
+Pressing attack a moment too early still works: it waits until you're ready.
 """
 
 import math
@@ -10,53 +20,48 @@ import math
 import pygame
 
 from actor import Actor
-from bullet import Bullet
+import combat
+from data.economy import ITEMS, DEALING
+from data.weapons import WEAPONS, WEAPON_ORDER, DODGE, COMBO_WINDOW, INPUT_BUFFER, HEAVY_ACTIVE
 from settings import (
-    FPS, INK, PLAYER_SPEED, SPRINT_MULTIPLIER, STAMINA_DRAIN, STAMINA_REGEN,
-    ATTACK_DURATION, ATTACK_COOLDOWN, ATTACK_REACH_MELEE, GUN_COOLDOWN,
-    GUN_RECOIL, XP_TO_LEVEL, JOB_COOLDOWN, ILLEGAL_JOB_COOLDOWN,
+    FPS, INK, PLAYER_SPEED, SPRINT_MULTIPLIER, STAMINA_DRAIN, STAMINA_REGEN, RANKS,
 )
 from sprites import load_image, blit_rotated
 
-# For every direction you can face: which way that is, and the angle to
-# turn a weapon picture by (the pictures point to the right).
-DIRECTIONS = {
-    "right": ((1, 0), 0),
-    "up":    ((0, -1), 90),
-    "left":  ((-1, 0), 180),
-    "down":  ((0, 1), -90),
-}
+ANGLES = {"right": 0, "up": 90, "left": 180, "down": -90}
 
 
 class Player(Actor):
-    def __init__(self, x, y, character):
+    def __init__(self, x, y, character, save):
         super().__init__(x, y, character["id"])
         self.character = character
         self.skin = character["look"]["skin"]
         bare = character["look"].get("sleeves") == "short"
         self.sleeve = self.skin if bare else character["look"]["jacket"]
+        self.power = character.get("power", 1.0)     # how hard you hit
 
         # --- Health and stamina ---
-        self.max_hp = self.hp = character["hp"]
+        self.max_hp = character["hp"]
+        self.hp = max(1, min(self.max_hp, save.get("hp", self.max_hp)))
         self.max_stamina = self.stamina = character["stamina"]
         self.exhausted = False     # True after running out, until half recovered
         self.sprinting = False
 
-        # --- Weapons: None (hands free), "knife" or "gun" ---
-        self.weapon = None
-        self.attack_timer = 0.0
-        self.attack_cooldown_timer = 0.0
-        self.hit_this_swing = []   # NPCs already hit by the current swing
-        self.gun_cooldown_timer = 0.0
-        self.bullets = []
-
-        # --- Progress ---
-        self.money = 50
-        self.xp = 0
-        self.level = 1
-        self.xp_to_next_level = XP_TO_LEVEL
-        self.job_cooldown_timer = 0.0
-        self.rest_cooldown_timer = 0.0
+        # --- What you carry (copied back into the save by game.py) ---
+        self.money = save["money"]
+        self.rep = save["rep"]
+        self.weapons = dict(save["weapons"])       # weapon id -> hits left (None = forever)
+        self.weapon = "fists"
+        self.items = dict(save["items"])           # item id -> how many
+        self.stock = dict(save["stock"])           # product id -> how many
+        self.show_colors = save.get("show_colors", True)
+        self.in_car = None
+        self.heat = 0.0                            # dealing heat, 0 to 100
+        self.club_colors = None                    # set by game.py: your scarf's colors
+        self.can_parry = True
+        self.combo_step = 0                        # which hit of the combo comes next
+        self.combo_timer = 0.0                     # > 0: the next light attack continues the combo
+        self.buffered, self.buffer_timer = None, 0.0   # an attack pressed a bit too early
 
     # ── Input & update ────────────────────────────────────────────────────────
 
@@ -67,38 +72,45 @@ class Player(Actor):
         if keys[pygame.K_UP]    or keys[pygame.K_w]: dy -= 1
         if keys[pygame.K_DOWN]  or keys[pygame.K_s]: dy += 1
         moving = dx != 0 or dy != 0
+        self.blocking = bool(keys[pygame.K_q]) and self.stamina > 0 and self.stun_timer <= 0
 
         # Walking diagonally keeps the direction you already had
-        if dx and not dy:
-            self.facing = "right" if dx > 0 else "left"
-        elif dy and not dx:
-            self.facing = "down" if dy > 0 else "up"
-        elif moving:
-            kept = {"right": dx > 0, "left": dx < 0, "down": dy > 0, "up": dy < 0}
-            if not kept[self.facing]:
+        if not self.blocking and self.dodge_timer <= 0 and not self.attack:
+            if dx and not dy:
                 self.facing = "right" if dx > 0 else "left"
+            elif dy and not dx:
+                self.facing = "down" if dy > 0 else "up"
+            elif moving:
+                kept = {"right": dx > 0, "left": dx < 0, "down": dy > 0, "up": dy < 0}
+                if not kept[self.facing]:
+                    self.facing = "right" if dx > 0 else "left"
 
         wants_sprint = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
-        self._update_stamina(moving and wants_sprint, dt)
+        self._update_stamina(moving and wants_sprint and not self.blocking, dt)
 
         speed = PLAYER_SPEED * FPS * self.character["speed"]
         if self.sprinting:
             speed *= SPRINT_MULTIPLIER
-        if self.attack_timer > 0:
-            speed *= 0.5                       # you can't run and stab
+        if self.attack or self.blocking:
+            speed *= 0.45                      # you can't run and swing
+        if self.stun_timer > 0:
+            speed *= 0.3
         length = math.hypot(dx, dy) or 1       # diagonals aren't faster
-        self.steer(dx / length * speed, dy / length * speed, dt)
+        if self.dodge_timer <= 0:              # a roll keeps its own speed
+            self.steer(dx / length * speed, dy / length * speed, dt)
         self.move(dt, world)
-
-        self.attack_timer = max(0, self.attack_timer - dt)
-        self.attack_cooldown_timer = max(0, self.attack_cooldown_timer - dt)
-        self.gun_cooldown_timer = max(0, self.gun_cooldown_timer - dt)
-        self.job_cooldown_timer = max(0, self.job_cooldown_timer - dt)
-        self.rest_cooldown_timer = max(0, self.rest_cooldown_timer - dt)
-
-        for bullet in self.bullets:
-            bullet.update(dt, world)
-        self.bullets = [b for b in self.bullets if b.alive]
+        self.heat = max(0.0, self.heat - DEALING["heat_decay"] * dt)
+        # Combos and attacks pressed a little too early
+        self.combo_timer = max(0.0, self.combo_timer - dt)
+        if self.stun_timer > 0:
+            self.combo_timer = 0.0
+        if self.buffered:
+            self.buffer_timer -= dt
+            if self.buffer_timer <= 0:
+                self.buffered = None
+            elif self.attack_cooldown <= 0 and self.stun_timer <= 0:
+                kind, self.buffered = self.buffered, None
+                self.try_attack() if kind == "light" else self.try_heavy()
 
     def _update_stamina(self, wants_sprint, dt):
         self.sprinting = wants_sprint and not self.exhausted
@@ -106,57 +118,87 @@ class Player(Actor):
             self.stamina = max(0, self.stamina - STAMINA_DRAIN * dt)
             if self.stamina == 0:
                 self.exhausted = True
-        else:
+        elif not self.blocking:
             self.stamina = min(self.max_stamina, self.stamina + STAMINA_REGEN * dt)
             if self.stamina >= self.max_stamina / 2:
                 self.exhausted = False
 
     # ── Fighting ──────────────────────────────────────────────────────────────
 
-    @property
-    def is_attacking(self):
-        return self.weapon == "knife" and self.attack_timer > 0
-
-    def switch_weapon(self, weapon):
-        if weapon != self.weapon:
-            self.weapon = weapon
-            self.attack_timer = 0
-
     def try_attack(self):
-        """SPACE: stab. Draws the knife first if needed."""
-        self.switch_weapon("knife")
-        if self.attack_cooldown_timer > 0:
+        """SPACE: a light attack. In time after the last one: the next hit of the combo."""
+        step = self.combo_step + 1 if self.combo_timer > 0 else 0
+        move = combat.light_move(self.weapon, step)
+        return self._start(move, "light")
+
+    def try_heavy(self):
+        """F: a kick, or a power swing with your weapon. Breaks blocks."""
+        return self._start(combat.heavy_move(self.weapon), "heavy")
+
+    def _start(self, move, kind):
+        if self.blocking or self.stamina < move["stamina"] / 2:
             return False
-        self.attack_timer = ATTACK_DURATION
-        self.attack_cooldown_timer = ATTACK_COOLDOWN
-        self.hit_this_swing = []   # new swing: everyone can be hit again
-        (dir_x, dir_y), _ = DIRECTIONS[self.facing]
-        self.push(dir_x, dir_y, 60)            # a small lunge forward
+        if self.attack_cooldown > 0 or self.stun_timer > 0 or self.dodge_timer > 0:
+            self.buffered, self.buffer_timer = kind, INPUT_BUFFER   # do it as soon as you can
+            return False
+        if not combat.start_move(self, move):
+            return False
+        self.stamina = max(0, self.stamina - move["stamina"])
+        if kind == "light" and not move["finisher"]:
+            self.combo_step = move["step"]
+            self.combo_timer = move["cooldown"] + COMBO_WINDOW
+        else:
+            self.combo_step, self.combo_timer = 0, 0.0
         return True
 
-    def try_shoot(self):
-        """F: shoot. Draws the gun first if needed. Returns the bullet or None."""
-        self.switch_weapon("gun")
-        if self.gun_cooldown_timer > 0:
-            return None
-        self.gun_cooldown_timer = GUN_COOLDOWN
-        (dir_x, dir_y), _ = DIRECTIONS[self.facing]
-        bullet = Bullet(self.get_rect().center, (dir_x, dir_y), self.muzzle())
-        self.bullets.append(bullet)
-        self.push(-dir_x, -dir_y, GUN_RECOIL)
-        return bullet
+    def try_dodge(self, keys):
+        """C: a quick roll in the direction you walk (or backwards)."""
+        if self.dodge_timer > 0 or self.stamina < DODGE["stamina"] or self.stun_timer > 0:
+            return False
+        dx = (keys[pygame.K_RIGHT] or keys[pygame.K_d]) - (keys[pygame.K_LEFT] or keys[pygame.K_a])
+        dy = (keys[pygame.K_DOWN] or keys[pygame.K_s]) - (keys[pygame.K_UP] or keys[pygame.K_w])
+        if dx == 0 and dy == 0:
+            fx, fy = self.facing_vector()
+            dx, dy = -fx, -fy                      # step back
+        length = math.hypot(dx, dy)
+        self.vx, self.vy = dx / length * DODGE["speed"], dy / length * DODGE["speed"]
+        self.dodge_timer = DODGE["time"]
+        self.attack = None
+        self.combo_timer = 0.0
+        self.stamina -= DODGE["stamina"]
+        return True
 
-    def get_attack_rect(self):
-        """The area the knife reaches, starting at your feet."""
-        feet_x, feet_y = math.floor(self.x), math.floor(self.y)
-        reach = ATTACK_REACH_MELEE
-        if self.facing == "right":
-            return pygame.Rect(feet_x, feet_y - 11, reach + 5, 16)
-        if self.facing == "left":
-            return pygame.Rect(feet_x - reach - 5, feet_y - 11, reach + 5, 16)
-        if self.facing == "up":
-            return pygame.Rect(feet_x - 8, feet_y - 11 - reach, 16, reach + 8)
-        return pygame.Rect(feet_x - 8, feet_y - 4, 16, reach + 4)
+    def damage_of(self, move):
+        return round(move["damage"] * self.power)
+
+    def used_weapon(self):
+        """
+        A swing hit someone: weapons that wear out lose a hit.
+        Returns the id of the weapon if it just broke.
+        """
+        if self.attack is None or self.attack["name"] == "KICK":
+            return None
+        hits = self.weapons.get(self.weapon)
+        if hits is None:
+            return None
+        hits -= 1
+        if hits <= 0:
+            broken = self.weapon
+            del self.weapons[broken]
+            self.weapon = "fists"
+            return broken
+        self.weapons[self.weapon] = hits
+        return None
+
+    def owned_weapons(self):
+        return ["fists"] + [w for w in WEAPON_ORDER if w in self.weapons]
+
+    def switch_weapon(self, number):
+        """Keys 1-6: fists and then every weapon you own, in shop order."""
+        owned = self.owned_weapons()
+        if number - 1 < len(owned):
+            self.weapon = owned[number - 1]
+            self.attack = None
 
     def take_damage(self, amount):
         self.hp = max(0, self.hp - amount)
@@ -164,27 +206,45 @@ class Player(Actor):
         if self.hp == 0:
             self.alive = False
 
-    # ── Progress ──────────────────────────────────────────────────────────────
+    # ── Things you carry ──────────────────────────────────────────────────────
 
-    def earn_money(self, amount):
-        self.money += amount
+    def has(self, item, amount=1):
+        return self.items.get(item, 0) >= amount
 
-    def earn_xp(self, amount):
-        """Returns True if you gained a level."""
-        old_level = self.level
-        self.xp += amount
-        # Level up, and carry the leftover XP into the next level
-        while self.xp >= self.xp_to_next_level:
-            self.xp -= self.xp_to_next_level
-            self.level += 1
-        return self.level > old_level
+    def add_item(self, item, amount=1):
+        """Returns False if you can't carry more."""
+        if self.items.get(item, 0) + amount > ITEMS[item]["max"]:
+            return False
+        self.items[item] = self.items.get(item, 0) + amount
+        return True
 
-    def can_do_job(self):
-        return self.job_cooldown_timer <= 0
+    def use_item(self, item):
+        if not self.has(item):
+            return False
+        self.items[item] -= 1
+        return True
 
-    def do_job(self, job):
-        illegal = job["type"] == "illegal"
-        self.job_cooldown_timer = ILLEGAL_JOB_COOLDOWN if illegal else JOB_COOLDOWN
+    def add_stock(self, product, amount):
+        if self.stock.get(product, 0) + amount > DEALING["max_stock"]:
+            return False
+        self.stock[product] = self.stock.get(product, 0) + amount
+        return True
+
+    def wearing_colors(self):
+        return self.has("scarf") and self.show_colors and self.in_car is None
+
+    def rank(self):
+        """(rank number, rank name, respect needed for the next rank or None)."""
+        number = 0
+        for i, (needed, _) in enumerate(RANKS):
+            if self.rep >= needed:
+                number = i
+        following = RANKS[number + 1][0] if number + 1 < len(RANKS) else None
+        return number, RANKS[number][1], following
+
+    def crew_size(self):
+        """How many friends follow you: more with a higher rank."""
+        return min(5, self.rank()[0] + 1)
 
     # ── Drawing ───────────────────────────────────────────────────────────────
 
@@ -193,40 +253,35 @@ class Player(Actor):
         Where the weapon hand is (measured from the feet) and how the weapon
         is turned. Returns (shoulder, hand, angle).
         """
-        (dir_x, dir_y), angle = DIRECTIONS[self.facing]
+        dir_x, dir_y = self.facing_vector()
+        angle = ANGLES[self.facing]
         shoulder = {"right": (-1, -11), "left": (0, -11),
                     "down": (-6, -11), "up": (5, -11)}[self.facing]
-
-        if self.weapon == "gun":
-            hand = {"right": (7, -11), "left": (-8, -11),
-                    "down": (-5, -5), "up": (7, -14)}[self.facing]
-            # Recoil: right after a shot the gun kicks back and up
-            kick = max(0, self.gun_cooldown_timer / GUN_COOLDOWN - 0.5) * 2
-            hand = (hand[0] - dir_x * 3 * kick, hand[1] - dir_y * 3 * kick)
-            tilt = {"right": 22, "left": -22}.get(self.facing, 0)
-            return shoulder, hand, angle + tilt * kick
-
         hand = {"right": (3, -6), "left": (-4, -6),
                 "down": (-7, -5), "up": (6, -8)}[self.facing]
         side = -1 if self.facing in ("left", "up") else 1
-        if self.attack_timer <= 0:
-            return shoulder, hand, angle + 15 * side
-        # Stab: the hand shoots forward and comes back, the blade sweeps
-        progress = 1 - self.attack_timer / ATTACK_DURATION
+        long_weapon = WEAPONS[self.weapon]["reach"] > 16
+        rest = 55 if long_weapon else 15                 # bats rest on the shoulder
+        if self.blocking:
+            return shoulder, (hand[0] + dir_x * 3, hand[1] - 4), angle + 80 * side
+        if not self.attack or self.attack["name"] == "KICK":
+            return shoulder, hand, angle + rest * side
+        # Swing: the hand moves forward and back, the weapon sweeps through
+        progress = 1 - self.attack_timer / self.attack["swing"]
+        if self.attack.get("heavy"):
+            start = HEAVY_ACTIVE[0]
+            if progress < start:                         # winding up: the weapon goes far back
+                pull = progress / start
+                return shoulder, (hand[0] - dir_x * 3 * pull, hand[1] - 4 * pull - (2 if dir_x else 0)), \
+                    angle + (100 + 50 * pull) * side
+            progress = (progress - start) / (1 - start)
         thrust = math.sin(progress * math.pi) * 6
         lift = 5 if dir_x else 0
         hand = (hand[0] + dir_x * thrust, hand[1] + dir_y * thrust - lift * math.sin(progress * math.pi))
         if self.facing == "down":
             hand = (hand[0] + thrust * 0.5, hand[1])
-        sweep = 65 - 110 * progress
+        sweep = (100 - 170 * progress) if long_weapon else (65 - 110 * progress)
         return shoulder, hand, angle + sweep * side
-
-    def muzzle(self):
-        """Where bullets and the muzzle flash appear, in the world."""
-        (dir_x, dir_y), _ = DIRECTIONS[self.facing]
-        _, hand, _ = self._hand_pose()
-        lift = 3 if dir_x else 0               # the barrel sits above the grip
-        return self.x + hand[0] + dir_x * 10, self.y + hand[1] + dir_y * 10 - lift
 
     def _draw_weapon_arm(self, surface, sx, sy):
         shoulder, hand, angle = self._hand_pose()
@@ -236,13 +291,8 @@ class Player(Actor):
         pygame.draw.line(surface, INK, start, end, 5)
         pygame.draw.line(surface, self.sleeve, start, end, 3)
         pygame.draw.rect(surface, INK, (end[0] - 2, end[1] - 2, 5, 5))
-
-        if self.weapon == "knife":
-            image, pivot = load_image("items", "knife"), (2.5, 2)
-        elif self.facing in ("left", "right"):
-            image, pivot = load_image("items", "pistol"), (2.5, 6)
-        else:
-            image, pivot = load_image("items", "pistol_top"), (2, 2)
+        weapon = WEAPONS[self.weapon]
+        image, pivot = load_image("items", weapon["image"]), weapon["grip"]
         if self.facing == "left":              # mirror it, so it isn't upside down
             image = pygame.transform.flip(image, False, True)
             pivot = (pivot[0], image.get_height() - pivot[1])
@@ -251,12 +301,31 @@ class Player(Actor):
         pygame.draw.rect(surface, self.skin, (end[0] - 1, end[1] - 1, 3, 3))
 
     def draw(self, surface, camera_x, camera_y):
+        if self.in_car:
+            return
+        # The scarf shows once you bought it (X hides it)
+        self.scarf = self.club_colors if self.wearing_colors() else None
         sx, sy = round(self.x - camera_x), round(self.y - camera_y)
         self.draw_shadow(surface, sx, sy)
-        armed = self.weapon is not None
-        # Facing away from us, the weapon is behind the body
+        sx += self.wobble()
+        armed = WEAPONS[self.weapon]["image"] is not None
         if armed and self.facing == "up":
             self._draw_weapon_arm(surface, sx, sy)
-        surface.blit(self.current_frame(armed), (sx - 8, sy - 22))
+        image = self.current_frame(armed)
+        if self.dodge_timer > 0:                     # a quick roll: see-through
+            image = image.copy()
+            image.set_alpha(150)
+        surface.blit(image, (sx - 8, sy - 22))
+        self.draw_scarf(surface, sx, sy)
         if armed and self.facing != "up":
             self._draw_weapon_arm(surface, sx, sy)
+        if not armed or (self.attack and self.attack["name"] == "KICK"):
+            self.draw_fist(surface, sx, sy, self.skin)
+        if combat.winding_up(self) and int(self.attack_timer * 20) % 2:   # gathering power
+            dx, dy = self.facing_vector()
+            surface.fill((255, 250, 220), (sx + dx * 7 - 1, sy - 12 + dy * 3, 2, 2))
+        if self.blocking and not armed:              # fists up
+            dx, _ = self.facing_vector()
+            for side in (-3, 2):
+                surface.fill(INK, (sx + side + dx * 3 - 1, sy - 15, 4, 4))
+                surface.fill(self.skin, (sx + side + dx * 3, sy - 14, 2, 2))

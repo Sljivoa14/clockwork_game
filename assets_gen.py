@@ -12,8 +12,9 @@ Why generate art instead of drawing it by hand in an image editor?
 Run this whenever you change the art or add a character:
     python assets_gen.py
 
-It writes into assets/characters, assets/city, assets/items and assets/rooms
-(the room furniture is in assets_rooms.py). Older images that sit directly
+It writes into assets/characters, assets/city, assets/items, assets/rooms
+and assets/vehicles (the room furniture is in assets_rooms.py, the new city
+art, cars and weapons in assets_city.py). Older images that sit directly
 inside assets/ are not touched.
 """
 
@@ -93,6 +94,7 @@ def save(img, folder, name):
 # a/A/n = the arm that holds the weapon (sleeve, sleeve shadow, hand)
 # b/B/m = the other arm      g belt      p/P pants     o/O boots
 # c/C/K/k = headwear (color, shadow, shine, brim)
+# q/Q = face mask (bandana)   w/x = track jacket stripes (x is on the weapon arm)
 
 HEADS = {
     "down": ["................",
@@ -224,6 +226,19 @@ def style_head(view, look):
         put_row(rows, 7, "......hhssh.....")
         put_row(rows, 8, "......hhhhh.....")
 
+    if "mask" in extras:                     # a bandana over nose and mouth
+        if view == "down":
+            put_row(rows, 6, "....qqqqqqqq....")
+            put_row(rows, 7, ".....qqQqqq.....")
+            put_row(rows, 8, ".....QQqqQQ.....")
+        elif view == "side":
+            put_row(rows, 6, ".......qqqqq....")
+            put_row(rows, 7, "......qqqqqq....")
+            put_row(rows, 8, ".....QQqqqq.....")
+        else:                                 # the knot at the back
+            put_row(rows, 7, ".......qq.......")
+            put_row(rows, 8, "......qQQq......")
+
     if "shades" in extras and view == "down":
         put_row(rows, 5, ".....eeeeee.....")
         put_row(rows, 6, ".....eesSee.....")
@@ -238,6 +253,9 @@ def style_head(view, look):
         put_row(rows, 4, {"down": "....kkkkkkkk....",
                           "up":   "....CCCCCCCC....",
                           "side": "....CCCCkkkkkk.."}[view])
+    elif wear == "bucket":                    # bucket hat with a soft brim
+        put_row(rows, 3, "....cccccccc....")
+        put_row(rows, 4, "...kCCCCCCCCk...")
     elif wear == "beanie":
         put_row(rows, 4, "....CCCCCCCC....")
     elif wear == "hat":
@@ -276,6 +294,19 @@ def style_body(view, look):
         else:
             put_row(rows, 0, "....hhh.........")
             put_row(rows, 1, "....hh..........")
+    if "stripes" in look.get("extras", []):   # a track jacket: stripes down the sleeves
+        if view == "side":
+            for y in (2, 3, 4, 5):
+                rows[y] = rows[y][:7] + "x" + rows[y][8:]
+        else:
+            weapon_col, other_col = (2, 13) if view == "down" else (13, 2)
+            for y in (1, 2, 3, 4, 5):
+                row = list(rows[y])
+                if row[weapon_col] in "aA":
+                    row[weapon_col] = "x"
+                if row[other_col] in "bB":
+                    row[other_col] = "w"
+                rows[y] = "".join(row)
     if look.get("sleeves") == "short":        # bare forearms
         for y in (4, 5):
             for sleeve, skin in (("a", "n"), ("A", "n"), ("b", "m"), ("B", "m")):
@@ -300,6 +331,8 @@ def make_palette(look):
         "K": shade(hat, 0.25),       "k": shade(hat, -0.5),
         "t": look["shirt"],          "e": (34, 26, 40),
         "g": shade(look["pants"], -0.45),
+        "q": look.get("mask", (36, 34, 44)), "Q": shade(look.get("mask", (36, 34, 44)), -0.3),
+        "w": look.get("stripe", (240, 240, 236)), "x": look.get("stripe", (240, 240, 236)),
     }
 
 
@@ -312,7 +345,7 @@ def make_character_frame(look, view, step, armed):
         # Remove the weapon arm: the game draws that one itself.
         # Behind the arm there's jacket (side view) or nothing (front, back).
         behind = "j" if view == "side" else "."
-        for letter in "aAn":
+        for letter in "aAnx":
             upper = [r.replace(letter, behind) for r in upper]
     elif step and view != "side":
         # Swing the arms: one hand comes up as the opposite leg goes forward
@@ -355,32 +388,7 @@ def make_character_sheet(look):
 # ── Weapons and cash ──────────────────────────────────────────────────────────
 
 def make_items():
-    steel = {"w": (236, 242, 246), "v": (164, 178, 196), "g": (112, 88, 56),
-             "h": (110, 66, 46), "H": (74, 44, 38)}
-    save(add_outline(draw_text_art([
-        "..............",
-        ".hhhgwwwwww...",
-        ".HhHgvvvvvvv..",
-        ".............."], steel)), "items", "knife")
-
-    gun = {"m": (146, 152, 170), "M": (92, 98, 118), "d": (58, 60, 78),
-           "k": (120, 76, 54), "K": (86, 52, 44), "r": (240, 90, 70)}
-    save(add_outline(draw_text_art([
-        "..............",
-        ".d........r...",
-        ".mmmmmmmmmmm..",
-        ".MMdMMMMMMMd..",
-        ".dddddddddd...",
-        ".kkk.d........",
-        ".kKkd.........",
-        ".kkk..........",
-        ".............."], gun)), "items", "pistol")
-    save(add_outline(draw_text_art([
-        "..............",
-        ".dmmmmmmmmmr..",
-        ".dMMMMMMMMM...",
-        ".............."], gun)), "items", "pistol_top")
-
+    """Money. The weapons and gear are drawn in assets_city.py."""
     cash = {"g": (96, 184, 104), "G": (58, 132, 78), "l": (190, 236, 170)}
     save(add_outline(draw_text_art([
         "............",
@@ -624,6 +632,8 @@ def main():
     make_trees()
     make_buildings()
     make_rooms()
+    from assets_city import make_city_art
+    make_city_art()
     print(f"Done! All art was written to {OUT_DIR}")
 
 

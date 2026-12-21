@@ -11,11 +11,12 @@ you change ONE number instead of hunting through every file.
 import os
 
 GAME_TITLE = "PIXEL CITY"
-VERSION = "0.5.0"
+VERSION = "0.7.0"
 
 # Full paths, so the game also starts when run from another folder
 GAME_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSET_DIR = os.path.join(GAME_DIR, "assets")
+SAVE_DIR = os.path.join(GAME_DIR, "saves")
 
 # --- Pixel art resolution ---
 TILE_SIZE = 16          # every tile is 16x16 pixels
@@ -31,13 +32,24 @@ RENDER_WIDTH = VIEW_TILES_X * TILE_SIZE    # 320
 RENDER_HEIGHT = VIEW_TILES_Y * TILE_SIZE   # 240
 
 # --- World size (in tiles) ---
-WORLD_WIDTH = 130
-WORLD_HEIGHT = 100
+# Every city is 18 x 13 blocks. citygen.py decides what goes in each block.
 BLOCK_SIZE = 12
+CITY_BLOCKS_X = 18
+CITY_BLOCKS_Y = 13
+WORLD_WIDTH = CITY_BLOCKS_X * BLOCK_SIZE     # 216 tiles = 3456 pixels
+WORLD_HEIGHT = CITY_BLOCKS_Y * BLOCK_SIZE    # 156 tiles = 2496 pixels
 
 # --- Time ---
 FPS = 60
 MAX_DT = 0.05        # longest time step (seconds) one frame may simulate
+
+# --- Clock ---
+MINUTES_PER_SECOND = 2.0     # game minutes per real second: a day is 12 minutes
+START_MINUTE = 8 * 60        # a new story starts at 08:00
+STADIUM_OPENS = 16 * 60      # the stadium lets people in from 16:00...
+KICKOFF = 18 * 60            # ...the match starts at 18:00...
+MATCH_LENGTH = 105           # ...and lasts 90 minutes plus a 15 minute break
+STADIUM_CLOSES = 20 * 60 + 30
 
 # --- Movement ---
 # Speeds are in pixels per frame at 60 FPS, so 1.5 means 90 pixels per second.
@@ -50,63 +62,71 @@ STAMINA_REGEN = 18       # per second while not sprinting
 KNOCKBACK_FADE = 9       # how fast a push wears off
 CAMERA_SMOOTHNESS = 8    # higher = the camera sticks closer to you
 
-# --- NPCs ---
-NPC_COUNT = 90
+# --- People in the streets ---
+# Only the part of the city around you is alive: people appear a bit
+# outside the screen and disappear when you are far away (like in GTA).
+PEDESTRIANS = 60         # how many people walk around you
+PATROL_COPS = 3          # cops walking their round, even without stars
+ACTIVE_RADIUS = 26       # tiles: new people appear within this distance
+DESPAWN_RADIUS = 36      # tiles: people farther away than this disappear
 NPC_MAX_HP = 70
 NPC_SPEED = 0.7
 NPC_FLEE_SPEED = 1.7
-NPC_CHASE_SPEED = 1.3
-NPC_BRAVE_CHANCE = 0.25  # this many civilians fight back instead of running
+NPC_CHASE_SPEED = 1.35
+NPC_BRAVE_CHANCE = 0.2   # this many civilians fight back instead of running
+ULTRA_BRAVE_CHANCE = 0.7
 CHASE_WANTED = 2         # stars needed before brave civilians attack you
-CHASE_RANGE = 80         # pixels: how close before they do
-PANIC_RANGE = 110        # pixels: who hears a gunshot or sees a fight
-ATTACK_DISTANCE = 15     # pixels: how close an enemy must be to hurt you
+PANIC_RANGE = 110        # pixels: who sees a fight and runs
+ATTACK_DISTANCE = 14     # pixels: how close someone must be to punch
+# (how hard people hit: data/weapons.py, who fights whom: data/factions.py)
+
+# --- Cars ---
+TRAFFIC_CARS = 16        # cars driving around you
+CAR_SPAWN_MIN = 230      # pixels: traffic appears at least this far away...
+CAR_SPAWN_MAX = 520      # ...and at most this far
+CAR_DESPAWN = 680        # pixels: traffic farther away than this disappears
+CAR_HIT_DAMAGE = 0.32    # damage to a person per pixel/second of car speed
+CAR_ENTER_REACH = 10     # pixels between you and a car to get in
 
 # --- Combat ---
-ATTACK_DURATION = 0.28
-ATTACK_COOLDOWN = 0.38
-ATTACK_REACH_MELEE = 15
-KNIFE_DAMAGE = 35        # NPCs have 70 HP, so two hits kill
-KNIFE_KNOCKBACK = 150
-
-GUN_COOLDOWN = 0.28
-BULLET_SPEED = 6         # must be faster than NPC_FLEE_SPEED, or bullets never catch them
-BULLET_DAMAGE = 40
-BULLET_MAX_RANGE = 220
-BULLET_KNOCKBACK = 190
-GUN_RECOIL = 45
+# The weapons themselves (fists, bat, kick...) are in data/weapons.py
+HURT_STUN = 0.25         # seconds you can't attack after a heavy hit
+KO_TIME = 7.0            # seconds a knocked out person lies on the ground
 
 # --- Player health ---
-NPC_CONTACT_DAMAGE = 8
-NPC_CONTACT_DAMAGE_CD = 0.6     # seconds between hits from a civilian
-COP_CONTACT_DAMAGE_CD = 0.45    # seconds between hits from a cop
+NPC_CONTACT_DAMAGE_CD = 0.6     # seconds between punches from a civilian
+COP_CONTACT_DAMAGE_CD = 0.5     # seconds between hits from a cop
+COP_PUNCH_DAMAGE = 9
 
 # --- Wanted level ---
 WANTED_MAX = 5
-WANTED_DECAY_TIME = 8.2
-
-# --- Cops ---
+# (what each crime costs, how far cops see, chases: data/police.py)
+WITNESS_RANGE = 120       # pixels: civilians see crimes this close
+CALL_TIME = 3.5           # seconds a witness needs to phone the police
+BUST_TIME = 1.6           # seconds a cop must hold you to arrest you
+BUST_MAX_STARS = 2        # with more stars, cops fight instead of arresting
+RIOT_STARS = 3            # with this many stars, cops hit harder
 COP_SPEED = 1.4
-COP_LEAVE_DISTANCE = 220   # with 0 stars, cops this far away (off screen) disappear
-COP_SPAWN_MAX_STEPS = 30   # new cops start at most this many tiles' walk from you
-COP_SPAWN_ON_CRIME = 1
-COP_FOLLOW_STEPS = 25      # cops this close follow you through doors
+COP_LEAVE_DISTANCE = 260  # with 0 stars, chasing cops this far away disappear
+COP_SPAWN_MAX_STEPS = 30  # new cops start at most this many tiles' walk from you
+COP_FOLLOW_STEPS = 25     # cops this close follow you through doors
 
-# --- Money, XP and jobs ---
-MONEY_SPAWN_CHANCE_PER_SECOND = 0.01
+# --- Money lying on the street ---
+MONEY_SPAWN_CHANCE_PER_SECOND = 0.02
 MONEY_PICKUP_SIZE = 12
 MONEY_VALUE = 5
+# (all prices and wages are in data/economy.py)
 
-XP_PER_KILL = 15
-XP_PER_PICKUP = 3
-XP_TO_LEVEL = 100
-
-JOB_COOLDOWN = 50.5
-ILLEGAL_JOB_COOLDOWN = 10.5
-
-REST_COOLDOWN = 60       # seconds before you can sleep in a bed again
-MEAL_PRICE = 15
-MEAL_HEAL = 40
+# --- Respect: your name among the ultras ---
+RANKS = [
+    (0, "NEW FACE"),
+    (100, "REGULAR"),
+    (300, "SOLDIER"),
+    (600, "TOP BOY"),
+    (1000, "CAPO"),
+    (1600, "LEGEND"),
+]
+CHANT_COOLDOWN = 12
 
 # --- Colors ---
 BLACK = (0, 0, 0)
