@@ -34,7 +34,7 @@ class Story:
         job = JOBS[get_playable(self.save["character"])["job"]]
         return {"short": club["short"], "group": club["group"], "rival": rival["short"],
                 "rival_group": rival["group"], "pub": club["short"] + " PUB",
-                "city": CITIES[self.save["home_city"]]["name"],
+                "city": CITIES[self.save["home_city"]]["name"], "rival_city": CITIES[rival["city"]]["name"],
                 "capo": capo_name(self.save["club"]), "rival_capo": capo_name(rival_id),
                 "boss": job["boss"], "job_place": job["place"], "friend": FRIEND_NAME}
 

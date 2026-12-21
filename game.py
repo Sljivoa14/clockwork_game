@@ -81,7 +81,8 @@ CAR_SEATS = 3               # friends that fit in a car with you
 CYAN = (110, 230, 230)      # the waypoint you set on the map
 SOUND_RANGE = 260           # pixels: fights farther away than this are silent
 TARGET_NAMES = {"fanshop": "FAN SHOP", "pub": "PUB", "work": "YOUR JOB", "supplier": "ROOMS",
-                "gearshop": "GEAR SHOP", "stadium": "STADIUM", "station": "STATION"}
+                "gearshop": "GEAR SHOP", "stadium": "STADIUM", "station": "STATION",
+                "rival": "THEIR STREETS"}
 
 
 class Game:
@@ -109,6 +110,7 @@ class Game:
         self.followers = []             # cops on their way through a door
         self.message, self.message_timer = "", 0.0
         self.banner = None              # big "MISSION PASSED / FAILED" text: [text, sub, color, seconds]
+        self.street_fight_ready = 0.0   # no street fight between NPCs before this time (factions.py)
         self.popups = []                # messages that stop the game, shown after drawing
         self.darkness = 1.0             # 1 = black screen, 0 = clear
         self.after_fade = None          # what to do once the screen is black
@@ -1216,7 +1218,7 @@ class Game:
             name, price, heal = FOOD["beer"]
             return f"BUY A BEER {ui.money(self.price(price))}", lambda: self.buy_food("beer")
         if kind == "shift":
-            return "WORK A SHIFT", lambda: self.work(spot["job"])
+            return "WORK A SHIFT", self.work
         if kind == "supplier":
             return "BUY STOCK", self.supplier
         if kind == "craft_tifo":
@@ -1417,7 +1419,7 @@ class Game:
             text += f" Come every day: every day in a row pays {round(STREAK_BONUS * 100)}% more."
         self.popups.append((job["boss"], text, CREAM))
 
-    def work(self, job_id):
+    def work(self):
         job = self.job()
         state, streak = self.work_state()
         start, end = WORK_HOURS
@@ -1738,24 +1740,35 @@ class Game:
         mission = self.story.current()
         if not mission or not mission.get("match"):
             return
-        day, minute = self.clock.day, self.clock.minute
+        today = self.clock.day
+        checks = [(today, self.clock.minute)]
+        if reason is None and self.save.get("mission_checked_day", today) < today:
+            checks.insert(0, (today - 1, 24 * 60))       # the clock jumped over midnight (sleep, travel)
+        self.save["mission_checked_day"] = today
+        for day, minute in checks:
+            if self._mission_failed_on(mission, day, minute, reason, hours_lost):
+                return
+
+    def _mission_failed_on(self, mission, day, minute, reason, hours_lost):
+        """check_matchday_mission for one day. Returns True if the mission failed."""
         if self.save.get("mission_failed_day") == day or not self.mission_match(mission, day):
-            return
+            return False
         # Only a match day that began after you got the mission counts
         if self.save.get("mission_since", 0) > day * 24 * 60 + STADIUM_OPENS - 120:
-            return
+            return False
         deadline = self.mission_deadline(mission)
         if reason is None:
             if minute <= deadline:
-                return
+                return False
             reason = "clash" if mission["match"] == "clash" else "missed"
         elif minute > deadline or minute + hours_lost * 60 <= STADIUM_OPENS - 60:
-            return                                   # it didn't cost you the match
+            return False                             # it didn't cost you the match
         self.story.fail(day)
         chance = self.next_mission_match(mission, day + 1)
         text = FAIL_REASONS[reason] + " Try again at the next match" + (f": {chance}." if chance else ".")
         self.banner = ["MISSION FAILED", mission["title"], RED, 3.5]
         self.popups.append(("MISSION FAILED: " + mission["title"], text, RED))
+        return True
 
     def show_mission(self):
         mission = self.story.current()
@@ -1781,6 +1794,9 @@ class Game:
             building = self.city.building_of("pub", self.club)
         elif target == "work":
             building = self.job_building()
+        elif target == "rival":
+            # Their pub is in their streets. Not in this city: go to the station and travel
+            building = self.city.building_of("pub", CLUBS[self.club]["rival"]) or self.city.building_of("station")
         else:
             building = self.city.building_of(target)
         if building is None:

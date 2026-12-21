@@ -13,10 +13,12 @@ MISSION fields
               {city} your home city      {capo} the capo of your group
               {boss} your boss           {job_place} where you work
               {friend} your old friend   {rival_capo} the rivals' leader
+              {rival_city} the city of your rival club
     event   : what the game has to report (see game.py: self.story_event)
     count   : how often it has to happen
     target  : what the arrow and the map point at, or None
-              (fanshop, pub, work, supplier, gearshop, stadium, station)
+              (fanshop, pub, work, supplier, gearshop, stadium, station,
+              rival: the rival pub if it is in this city, else the station)
     reward  : (respect, money)
     after   : (optional) what someone says when you finish it: (who, text)
     skip_money : (optional) if you already have this much money, the mission
@@ -70,9 +72,9 @@ MISSIONS = [
      "event": "chant_match", "count": 1, "target": "stadium", "reward": (50, 60), "match": "any",
      "after": ("{capo}", "Did you hear that? The whole end sang with you. Not bad, new face.")},
     {"title": "WRONG STREETS", "from": "{capo}",
-     "text": "The {rival_group} painted over our walls. Go into THEIR streets (look at the map, M) "
-             "and spray 2 tags. Quick, before they see you.",
-     "event": "tag_rival", "count": 2, "target": None, "reward": (40, 0),
+     "text": "The {rival_group} painted over our walls. Go into THEIR streets in {rival_city} "
+             "and spray 2 tags on their walls. Quick, before they see you.",
+     "event": "tag_rival", "count": 2, "target": "rival", "reward": (40, 0),
      "after": ("{rival_capo}", "We saw your tags. We know your face now. See you at the match.")},
     {"title": "THE TIFO", "from": "{capo}",
      "text": "Buy a TIFO KIT at the fan shop, make the tifo at {pub}, then raise it with T at a {short} match.",

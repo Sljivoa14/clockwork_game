@@ -95,7 +95,7 @@ ROOMS = {
                 "..............",
                 "p.....M......p"],
         "windows": [2, 5], "posters": [8, 12],
-        "spots": {"y": {"type": "shift", "job": "office"}}, "people": 4,
+        "spots": {"y": {"type": "shift"}}, "people": 4,
     },
     "warehouse": {
         "name": "WAREHOUSE", "floor": "floor_concrete", "wall": "wall_bunker",
@@ -107,7 +107,7 @@ ROOMS = {
                 "kk.......kkk",
                 ".....M......"],
         "windows": [], "posters": [4],
-        "spots": {"y": {"type": "shift", "job": "warehouse"}}, "people": 3,
+        "spots": {"y": {"type": "shift"}}, "people": 3,
     },
     "supplier": {
         "name": "BACK ROOM", "floor": "floor_wood", "wall": "wall_tenement",

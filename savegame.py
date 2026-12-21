@@ -13,13 +13,18 @@ import os
 
 from data.clubs import CLUBS
 from data.economy import START_MONEY
+from data.missions import MISSIONS
 from league import new_league_data, new_respect
 from settings import SAVE_DIR, START_MINUTE
 
 VERSION = 2
 # Version 2 added two missions (FIRST SHIFT and WRONG STREETS). An older save
-# is moved to the same place in the new list.
-OLD_MISSIONS = {0: 0, 1: 2, 2: 3, 3: 4, 4: 4, 5: 5, 6: 6, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12}
+# is moved to the same mission in the new list, found by its title. HONEST
+# MONEY is gone (FIRST SHIFT replaced it, earlier on): those saves go on with
+# DIRTY MONEY. A renamed mission makes .index() fail loudly instead of quietly
+# moving saves to the wrong mission.
+OLD_TITLES = ["NEW IN TOWN", "SHOW YOUR COLORS", "THE GROUP", "DIRTY MONEY", "DIRTY MONEY", "GEAR UP",
+              "MATCHDAY", "THE TIFO", "AWAY DAY", "THE CLASH", "DERBY NIGHT", "EUROPEAN NIGHTS"]
 
 
 def save_path(char_id):
@@ -71,7 +76,8 @@ def load_save(char_id):
         return None
     if data.get("version", 1) < 2:
         old = data.get("mission", 0)
-        data["mission"] = OLD_MISSIONS.get(old, old + 1)
+        titles = [m["title"] for m in MISSIONS]
+        data["mission"] = titles.index(OLD_TITLES[old]) if old < len(OLD_TITLES) else len(MISSIONS)
         if old == 3:
             data["progress"] = 0
     # Fill in anything an older save doesn't have yet

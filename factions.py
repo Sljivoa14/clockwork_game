@@ -145,7 +145,7 @@ def look_for_trouble(npc, game):
     else:
         # Two groups that hate each other met by chance: usually just stares
         # and words. Only once in a while it really kicks off.
-        start = (game.time >= getattr(game, "street_fight_ready", 0.0)
+        start = (game.time >= game.street_fight_ready
                  and npc.rng.random() < STREET_FIGHT_CHANCE)
         if start:
             game.street_fight_ready = game.time + STREET_FIGHT_COOLDOWN
