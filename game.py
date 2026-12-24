@@ -36,7 +36,7 @@ import ui
 from characters import get_playable
 from citymap import map_screen
 from crime import Crime
-from data.clubs import CLUBS
+from data.clubs import CLUBS, the_group
 from data.countries import COUNTRIES, CITIES, TRAVEL_MODES, travel_options, travel_price, country_of
 from data.economy import (
     ITEMS, ITEM_ORDER, PRODUCTS, PRODUCT_ORDER, DEALING, FOOD, JOBS, WORK_HOURS, STREAK_BONUS, STREAK_MAX,
@@ -1251,14 +1251,13 @@ class Game:
     # ── What E does ───────────────────────────────────────────────────────────
 
     def talk_capo(self, npc):
-        club = CLUBS[self.club]
         if npc.club != self.club:
             npc.say("GET OUT OF MY PUB!", 2)
             npc.fight(self.player)
             return
         self.story_event("talk_capo")
         mission = self.story.current()
-        text = self.story.text() if mission else "Keep it up. The whole city knows the " + club["group"] + "."
+        text = self.story.text() if mission else "Keep it up. The whole city knows " + the_group(self.club) + "."
         next_match = self.league.next_matches(self.clock.day, 1)
         if next_match:
             m = next_match[0]

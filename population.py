@@ -27,7 +27,7 @@ import pygame
 
 from characters import CIVILIANS, ultra_looks
 from cop import Cop
-from data.clubs import CLUBS
+from data.clubs import CLUBS, the_group
 from data.territory import (
     MEETUPS, MEETUP_TRIGGER, MEETUP_CHARGE, RIVAL_FIRM, OWN_FIRM, RAID_WAIT, RAID_RANGE, RAID_GIVE_UP,
     RAID_HOURS, RAIDS_PER_DAY,
@@ -269,7 +269,7 @@ class Population:
                 allies = self._make_firm(city, game.club, (spot[0], spot[1] + 2), own, "up", spot)
                 self.clash = {"key": key, "fighters": fighters, "allies": allies, "done": False,
                               "rival": rival, "meet": meet, "charged": False}
-                game.say(f"{meet['name']}: THE {CLUBS[rival]['group']} ARE HERE!")
+                game.say(f"{meet['name']}: {the_group(rival)} ARE HERE!")
             return
         if self.clash["done"]:
             return
@@ -355,7 +355,7 @@ class Population:
             fighters.append(npc)
             city.npcs.append(npc)
         self.raid = {"club": club, "fighters": fighters}
-        game.say(f"THE {CLUBS[club]['group']} ARE IN YOUR STREETS!")
+        game.say(f"{the_group(club)} ARE IN YOUR STREETS!")
         return True
 
     def _run_raid(self, city):

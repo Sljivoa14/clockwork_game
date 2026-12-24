@@ -19,7 +19,7 @@ from data.economy import ITEMS, PRODUCTS
 from data.weapons import WEAPONS
 from menu import read_input, tick, hovered
 from pixelfont import draw_text, wrap
-from settings import RENDER_WIDTH, RENDER_HEIGHT, CREAM, MUTED, GOLD, GREEN, RED
+from settings import RENDER_WIDTH, RENDER_HEIGHT, CREAM, MUTED, GOLD, GREEN, RED, ACTIVE
 from ui import draw_panel, darken, draw_scarf_icon, money
 
 APPS = ["MAP", "MISSION", "MATCHES", "GROUPS", "BAG"]
@@ -49,7 +49,7 @@ def phone_screen(display, game, start="MAP"):
         canvas.fill((34, 30, 46), PHONE)
         for i, tab in enumerate(tabs):
             active = i == app
-            draw_panel(canvas, tab, color=(196, 70, 74) if active else (46, 40, 60),
+            draw_panel(canvas, tab, color=ACTIVE if active else (46, 40, 60),
                        border=GOLD if active else (90, 80, 110), alpha=255)
             draw_text(canvas, APPS[i], tab.centerx, tab.y + 4, CREAM if active else MUTED, align="center")
         area = pygame.Rect(PHONE.x + 8, PHONE.y + 26, PHONE.width - 16, PHONE.height - 34)
@@ -82,7 +82,7 @@ def _mission(canvas, area, game, time):
             draw_text(canvas, "DONE: " + progress, area.x + 4, y + 6, GREEN)
             y += 12
         rep, cash = mission["reward"]
-        draw_text(canvas, f"REWARD: {rep} RESPECT  {money(cash)}", area.x + 4, y + 10, MUTED)
+        draw_text(canvas, f"REWARD: {rep} RESPECT" + (f"  {money(cash)}" if cash else ""), area.x + 4, y + 10, MUTED)
         y += 24
     else:
         draw_text(canvas, "NO MORE MISSIONS", area.x + 4, y, GOLD, scale=2)
@@ -119,7 +119,8 @@ def _matches(canvas, area, game, time):
                   area.right - 4, y, color, align="right")
         y += 10
     y += 6
-    draw_text(canvas, "LAST RESULTS", area.x + 4, y, GOLD)
+    if league.results:
+        draw_text(canvas, "LAST RESULTS", area.x + 4, y, GOLD)
     for i, result in enumerate(league.results[:4]):
         draw_text(canvas, result, area.x + 4 + (i % 2) * (area.width // 2), y + 11 + (i // 2) * 10, CREAM)
 

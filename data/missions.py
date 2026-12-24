@@ -8,8 +8,8 @@ MISSION fields
     title   : shown in big letters
     from    : who sends you the mission on your phone
     text    : what to do. These words are filled in for you:
-              {short} your club   {group} your ultras group   {pub} your pub
-              {rival} your rival club   {rival_group} its ultras
+              {short} your club   {group} your ultras group, with "the"   {pub} your pub
+              {rival} your rival club   {rival_group} its ultras, with "the"
               {city} your home city      {capo} the capo of your group
               {boss} your boss           {job_place} where you work
               {friend} your old friend   {rival_capo} the rivals' leader
@@ -55,7 +55,7 @@ MISSIONS = [
      "event": "buy_scarf", "count": 1, "target": "fanshop", "reward": (20, 0),
      "after": ("{friend}", "Looks good on you. The boys are at {pub} tonight. I told them about you.")},
     {"title": "THE GROUP", "from": "{friend}",
-     "text": "The {group} meet at {pub}. Go and talk to {capo}, the capo.",
+     "text": "{group} meet at {pub}. Go and talk to {capo}, the capo.",
      "event": "talk_capo", "count": 1, "target": "pub", "reward": (30, 40),
      "after": ("{capo}", "Three rules. We stand together. We never run. We never talk to the police. Welcome.")},
     {"title": "DIRTY MONEY", "from": "{capo}",
@@ -64,15 +64,15 @@ MISSIONS = [
      "event": "sell_drugs", "count": 3, "target": "supplier", "reward": (30, 0), "skip_money": 100,
      "after": ("{capo}", "Good. Keep your head down and your mouth shut.")},
     {"title": "GEAR UP", "from": "{capo}",
-     "text": "The {rival_group} don't fight fair. Buy something at the GEAR SHOP. Just in case.",
+     "text": "{rival_group} don't fight fair. Buy something at the GEAR SHOP. Just in case.",
      "event": "buy_weapon", "count": 1, "target": "gearshop", "reward": (20, 0)},
     {"title": "MATCHDAY", "from": "{capo}",
-     "text": "Next {short} match: be in the stadium and lead a chant from our end (C). "
+     "text": "Next {short} match: be in the stadium and lead a chant from our end (E at the drum). "
              "The dates are on your phone (TAB).",
      "event": "chant_match", "count": 1, "target": "stadium", "reward": (50, 60), "match": "any",
      "after": ("{capo}", "Did you hear that? The whole end sang with you. Not bad, new face.")},
     {"title": "WRONG STREETS", "from": "{capo}",
-     "text": "The {rival_group} painted over our walls. Go into THEIR streets in {rival_city} "
+     "text": "{rival_group} painted over our walls. Go into THEIR streets in {rival_city} "
              "and spray 2 tags on their walls. Quick, before they see you.",
      "event": "tag_rival", "count": 2, "target": "rival", "reward": (40, 0),
      "after": ("{rival_capo}", "We saw your tags. We know your face now. See you at the match.")},
@@ -100,7 +100,7 @@ MISSIONS = [
      "after": ("{capo}", "A new country, the same songs. I'm proud of you. The group is yours too now.")},
 ]
 
-FINAL_MESSAGE = ("You made it. The whole {group} knows your name now, and {capo} wants you at the "
+FINAL_MESSAGE = ("You made it. All of {group} know your name now, and {capo} wants you at the "
                  "front. Keep going: every match, every away day, every tifo. Can you become a LEGEND?")
 
 # Why a matchday mission failed (game.py picks one)

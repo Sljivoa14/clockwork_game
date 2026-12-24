@@ -13,7 +13,7 @@ player chose. You can use the arrow keys (or WASD) with Enter, or the mouse.
 import pygame
 
 from characters import PLAYABLE, get_playable
-from data.clubs import CLUBS, clubs_of_country
+from data.clubs import CLUBS, clubs_of_country, the_group
 from data.controls import CONTROLS
 from data.countries import COUNTRIES, COUNTRY_ORDER, CITIES
 from options import change_option, save_options
@@ -22,7 +22,8 @@ from savegame import load_save
 import sound
 from settings import (
     RENDER_WIDTH, RENDER_HEIGHT, VERSION, GAME_TITLE, RANKS,
-    INK, CREAM, MUTED, GOLD, RED, GREEN, BLUE,
+    INK, NIGHT, CREAM, MUTED, GOLD, RED, GREEN, BLUE, ORANGE,
+    BORDER, PICKED, ACTIVE, DISABLED, PORTRAIT,
 )
 from sprites import load_character
 from ui import draw_panel, draw_button, draw_bar, draw_key, darken, draw_flag, draw_scarf_icon, money
@@ -203,9 +204,9 @@ def character_screen(display, options, skyline):
 def _draw_card(canvas, card, char, active, time, has_save):
     if active:
         card = card.move(0, -3)
-        draw_panel(canvas, card, color=(110, 58, 92), border=GOLD, alpha=255)
+        draw_panel(canvas, card, color=PICKED, border=GOLD, alpha=255)
     else:
-        draw_panel(canvas, card, border=(96, 82, 112))
+        draw_panel(canvas, card, border=BORDER)
     # A round spotlight, with the chosen one walking and turning around
     pygame.draw.ellipse(canvas, (150, 92, 110) if active else (54, 42, 70),
                         (card.x + 13, card.y + 70, 44, 10))
@@ -226,7 +227,7 @@ def _draw_card(canvas, card, char, active, time, has_save):
 def _draw_stats(canvas, char, save):
     draw_panel(canvas, (11, 140, RENDER_WIDTH - 22, 80))
     draw_text(canvas, char["role"], 22, 147, GOLD)
-    lines = wrap(char["bio"], 136)[:2]
+    lines = wrap(char["bio"], 136)
     for i, line in enumerate(lines):
         draw_text(canvas, line, 22, 158 + i * 9, CREAM)
     y = 158 + len(lines) * 9 + 1
@@ -244,7 +245,7 @@ def _draw_stats(canvas, char, save):
     stats = (("HEALTH", char["hp"] / 150, RED),
              ("SPEED", (char["speed"] - 0.6) / 0.6, GREEN),
              ("STAMINA", char["stamina"] / 160, BLUE),
-             ("POWER", char["power"] / 1.5, (226, 140, 60)))
+             ("POWER", char["power"] / 1.5, ORANGE))
     for i, (name, part, color) in enumerate(stats):
         y = 150 + i * 16
         draw_text(canvas, name, 168, y, MUTED)
@@ -295,8 +296,8 @@ def country_screen(display, skyline):
         for i, rect in enumerate(rects):
             country = COUNTRIES[COUNTRY_ORDER[i]]
             active = i == selected
-            draw_panel(canvas, rect, color=(110, 58, 92) if active else (36, 28, 50),
-                       border=GOLD if active else (96, 82, 112), alpha=245)
+            draw_panel(canvas, rect, color=PICKED if active else NIGHT,
+                       border=GOLD if active else BORDER, alpha=245)
             draw_flag(canvas, rect.x + 6, rect.y + 7, country["flag"])
             draw_text(canvas, country["name"], rect.x + 32, rect.y + 10, GOLD if active else CREAM)
         country = COUNTRIES[COUNTRY_ORDER[selected]]
@@ -315,7 +316,7 @@ def country_screen(display, skyline):
             draw_text(canvas, CITIES[city]["name"], panel.x + 18, y, CREAM)
         y += 16
         draw_text(canvas, "PRICES", panel.x + 10, y, MUTED)
-        draw_bar(canvas, panel.x + 56, y - 1, 80, 8, (country["price_level"] - 0.7) / 0.6, (226, 140, 60))
+        draw_bar(canvas, panel.x + 56, y - 1, 80, 8, (country["price_level"] - 0.7) / 0.6, ORANGE)
         draw_text(canvas, f"MONEY: EURO   SAY: {country['greeting']}", panel.x + 10, y + 14, MUTED)
         draw_help(canvas, [("W", ""), ("S", "CHOOSE"), ("ENTER", "OK"), ("ESC", "BACK")])
         display.show()
@@ -342,8 +343,8 @@ def club_screen(display, skyline, country):
         for i, rect in enumerate(rects):
             club = CLUBS[clubs[i]]
             active = i == selected
-            draw_panel(canvas, rect, color=(110, 58, 92) if active else (36, 28, 50),
-                       border=GOLD if active else (96, 82, 112), alpha=245)
+            draw_panel(canvas, rect, color=PICKED if active else NIGHT,
+                       border=GOLD if active else BORDER, alpha=245)
             draw_scarf_icon(canvas, rect.x + 6, rect.y + 7, clubs[i])
             draw_text(canvas, club["short"], rect.x + 24, rect.y + 6, GOLD if active else CREAM)
             draw_text(canvas, CITIES[club["city"]]["name"], rect.x + 24, rect.y + 18, MUTED)
@@ -382,7 +383,7 @@ def intro_screen(display, skyline, character, club_id):
     """The character's story, letter by letter."""
     club = CLUBS[club_id]
     perk = character["perk"]
-    lines = list(character["story"]) + ["", f"You support {club['name']}. Your group: the {club['group']}.",
+    lines = list(character["story"]) + ["", f"You support {club['name']}. Your group: {the_group(club_id)}.",
                                          f"Your skill, {perk['name']}: {perk['about']}"]
     text = "\n".join(lines)
     time, shown = 0.0, 0
@@ -431,7 +432,7 @@ def message_box(display, title, text, portrait=None, color=GOLD):
         draw_panel(canvas, box, border=color)
         x = box.x + 10
         if portrait:
-            canvas.fill((92, 74, 112), (box.x + 8, box.y + 8, 20, 20))
+            canvas.fill(PORTRAIT, (box.x + 8, box.y + 8, 20, 20))
             canvas.blit(load_character(portrait)[("down", 0)], (box.x + 10, box.y + 9), (0, 0, 16, 19))
             x += 26
         draw_text(canvas, title, x, box.y + 9, color)
@@ -487,10 +488,10 @@ def choice_menu(display, title, rows, subtitle=None):
             rect = pygame.Rect(30, 52 + i * 17, RENDER_WIDTH - 60, 15)
             active = row_index == selected
             if active:
-                draw_panel(canvas, rect, color=(110, 58, 92), border=GOLD, alpha=255)
-            color = (CREAM if active else (200, 190, 200)) if enabled else (110, 100, 120)
+                draw_panel(canvas, rect, color=PICKED, border=GOLD, alpha=255)
+            color = (CREAM if active else (200, 190, 200)) if enabled else DISABLED
             draw_text(canvas, label, rect.x + 6, rect.y + 4, color)
-            draw_text(canvas, right, rect.right - 6, rect.y + 4, GOLD if enabled else (110, 100, 120),
+            draw_text(canvas, right, rect.right - 6, rect.y + 4, GOLD if enabled else DISABLED,
                       align="right")
         draw_help(canvas, [("W", ""), ("S", "CHOOSE"), ("ENTER", "OK"), ("ESC", "CLOSE")])
         display.show()
@@ -551,8 +552,8 @@ def settings_screen(display, options, skyline=None, backdrop=None):
         draw_heading(canvas, "SETTINGS")
         for i, (key, label, _) in enumerate(SETTING_ROWS):
             active, rect = i == selected, rects[i]
-            draw_panel(canvas, rect, color=(110, 58, 92) if active else (36, 28, 50),
-                       border=GOLD if active else (96, 82, 112))
+            draw_panel(canvas, rect, color=PICKED if active else NIGHT,
+                       border=GOLD if active else BORDER)
             draw_text(canvas, label, rect.x + 10, rect.y + 5, CREAM if active else MUTED)
             value = options[key]
             color = GREEN if value is True else MUTED if value is False else GOLD
@@ -581,7 +582,7 @@ ABOUT_PAGES = [
     ]),
     ("CONTROLS", "controls"),            # the whole list from data/controls.py
     ("MONEY", [
-        "LEGAL: work shifts at an OFFICE or a WAREHOUSE. Press the arrow keys the screen asks for.",
+        "LEGAL: one shift a day at your job (W on the map), 07:00 to 16:00. Press the arrow keys the screen asks for.",
         "",
         "ILLEGAL: buy stock from the supplier in the ROOMS. Walk up to people and press E to sell. "
         "Every sale makes you hotter: watch the heat bar, cops and undercover buyers.",
@@ -634,8 +635,8 @@ def about_screen(display, skyline):
         draw_heading(canvas, "ABOUT")
         for i, tab in enumerate(tabs):
             active = i == page
-            draw_panel(canvas, tab, color=(196, 70, 74) if active else (36, 28, 50),
-                       border=GOLD if active else (96, 82, 112))
+            draw_panel(canvas, tab, color=ACTIVE if active else NIGHT,
+                       border=GOLD if active else BORDER)
             draw_text(canvas, ABOUT_PAGES[i][0], tab.centerx, tab.y + 5,
                       CREAM if active else MUTED, align="center")
         draw_panel(canvas, panel)
@@ -662,11 +663,12 @@ def draw_controls(canvas, panel, scroll):
     Every key of the game (data/controls.py) in a scrolling list inside panel.
     Returns the scroll position, kept inside the list.
     """
+    text_x = panel.x + 22 + max(text_width(key) for _, keys in CONTROLS for key, _ in keys)
     rows = []                                   # (kind, key, text)
     for group, keys in CONTROLS:
         rows.append(("group", group, ""))
         for key, text in keys:
-            lines = wrap(text, panel.width - 118)
+            lines = wrap(text, panel.right - 8 - text_x)
             rows.append(("key", key, lines[0]))
             rows.extend(("more", "", line) for line in lines[1:])
         rows.append(("gap", "", ""))
@@ -679,12 +681,12 @@ def draw_controls(canvas, panel, scroll):
     for kind, key, text in rows:
         if kind == "group":
             draw_text(canvas, key, panel.x + 8, y + 2, GOLD)
-            canvas.fill((96, 82, 112), (panel.x + 8, y + 10, panel.width - 16, 1))
+            canvas.fill(BORDER, (panel.x + 8, y + 10, panel.width - 16, 1))
         elif kind == "key":
-            width = draw_key(canvas, panel.x + 10, y, key)
-            draw_text(canvas, text, max(panel.x + 112, panel.x + 10 + width + 6), y + 3, CREAM)
+            draw_key(canvas, panel.x + 10, y, key)
+            draw_text(canvas, text, text_x, y + 3, CREAM)
         elif kind == "more":
-            draw_text(canvas, text, panel.x + 112, y, CREAM)
+            draw_text(canvas, text, text_x, y + 1, CREAM)
         y += heights[kind]
     canvas.set_clip(None)
     if total > view:                            # a scroll bar

@@ -1,0 +1,195 @@
+diff --git a/data/clubs.py b/data/clubs.py
+index 67f9f3c..b9cb6fa 100644
+--- a/data/clubs.py
++++ b/data/clubs.py
+@@ -104,5 +104,10 @@ def all_clubs():
+     return [club for country in COUNTRY_ORDER for club in clubs_of_country(country)]
+ 
+ 
++def the_group(club_id):
++    """The group's name in a sentence: "the BAD GONES", but not "the THE UNITY"."""
++    return "the " + CLUBS[club_id]["group"].removeprefix("THE ")
++
++
+ def is_derby(club_a, club_b):
+     return CLUBS[club_a]["rival"] == club_b or CLUBS[club_b]["rival"] == club_a
+diff --git a/data/controls.py b/data/controls.py
+index 74b5adf..8534e25 100644
+--- a/data/controls.py
++++ b/data/controls.py
+@@ -57,7 +57,7 @@ CONTROLS = [
+         ("M / ESC", "CLOSE THE MAP"),
+     ]),
+     ("POLICE", [
+-        ("STARS", "THE POLICE IS AFTER YOU"),
++        ("STARS", "THE POLICE ARE AFTER YOU"),
+         ("HIDE", "OUT OF THEIR SIGHT THE STARS FADE ONE BY ONE"),
+         ("IN A CAR", "POLICE CARS CHASE YOU. SLOW DOWN AND THEY ARREST YOU"),
+     ]),
+diff --git a/game.py b/game.py
+index 33f5283..84e75fb 100644
+--- a/game.py
++++ b/game.py
+@@ -36,7 +36,7 @@ import ui
+ from characters import get_playable
+ from citymap import map_screen
+ from crime import Crime
+-from data.clubs import CLUBS
++from data.clubs import CLUBS, the_group
+ from data.countries import COUNTRIES, CITIES, TRAVEL_MODES, travel_options, travel_price, country_of
+ from data.economy import (
+     ITEMS, ITEM_ORDER, PRODUCTS, PRODUCT_ORDER, DEALING, FOOD, JOBS, WORK_HOURS, STREAK_BONUS, STREAK_MAX,
+@@ -1251,14 +1251,13 @@ class Game:
+     # ── What E does ───────────────────────────────────────────────────────────
+ 
+     def talk_capo(self, npc):
+-        club = CLUBS[self.club]
+         if npc.club != self.club:
+             npc.say("GET OUT OF MY PUB!", 2)
+             npc.fight(self.player)
+             return
+         self.story_event("talk_capo")
+         mission = self.story.current()
+-        text = self.story.text() if mission else "Keep it up. The whole city knows the " + club["group"] + "."
++        text = self.story.text() if mission else "Keep it up. The whole city knows " + the_group(self.club) + "."
+         next_match = self.league.next_matches(self.clock.day, 1)
+         if next_match:
+             m = next_match[0]
+diff --git a/menu.py b/menu.py
+index 87e63db..4b5c3da 100644
+--- a/menu.py
++++ b/menu.py
+@@ -13,7 +13,7 @@ player chose. You can use the arrow keys (or WASD) with Enter, or the mouse.
+ import pygame
+ 
+ from characters import PLAYABLE, get_playable
+-from data.clubs import CLUBS, clubs_of_country
++from data.clubs import CLUBS, clubs_of_country, the_group
+ from data.controls import CONTROLS
+ from data.countries import COUNTRIES, COUNTRY_ORDER, CITIES
+ from options import change_option, save_options
+@@ -383,7 +383,7 @@ def intro_screen(display, skyline, character, club_id):
+     """The character's story, letter by letter."""
+     club = CLUBS[club_id]
+     perk = character["perk"]
+-    lines = list(character["story"]) + ["", f"You support {club['name']}. Your group: the {club['group']}.",
++    lines = list(character["story"]) + ["", f"You support {club['name']}. Your group: {the_group(club_id)}.",
+                                          f"Your skill, {perk['name']}: {perk['about']}"]
+     text = "\n".join(lines)
+     time, shown = 0.0, 0
+@@ -582,7 +582,7 @@ ABOUT_PAGES = [
+     ]),
+     ("CONTROLS", "controls"),            # the whole list from data/controls.py
+     ("MONEY", [
+-        "LEGAL: work shifts at an OFFICE or a WAREHOUSE. Press the arrow keys the screen asks for.",
++        "LEGAL: one shift a day at your job (W on the map), 07:00 to 16:00. Press the arrow keys the screen asks for.",
+         "",
+         "ILLEGAL: buy stock from the supplier in the ROOMS. Walk up to people and press E to sell. "
+         "Every sale makes you hotter: watch the heat bar, cops and undercover buyers.",
+diff --git a/population.py b/population.py
+index 5180066..a491f80 100644
+--- a/population.py
++++ b/population.py
+@@ -27,7 +27,7 @@ import pygame
+ 
+ from characters import CIVILIANS, ultra_looks
+ from cop import Cop
+-from data.clubs import CLUBS
++from data.clubs import CLUBS, the_group
+ from data.territory import (
+     MEETUPS, MEETUP_TRIGGER, MEETUP_CHARGE, RIVAL_FIRM, OWN_FIRM, RAID_WAIT, RAID_RANGE, RAID_GIVE_UP,
+     RAID_HOURS, RAIDS_PER_DAY,
+@@ -269,7 +269,7 @@ class Population:
+                 allies = self._make_firm(city, game.club, (spot[0], spot[1] + 2), own, "up", spot)
+                 self.clash = {"key": key, "fighters": fighters, "allies": allies, "done": False,
+                               "rival": rival, "meet": meet, "charged": False}
+-                game.say(f"{meet['name']}: THE {CLUBS[rival]['group']} ARE HERE!")
++                game.say(f"{meet['name']}: {the_group(rival)} ARE HERE!")
+             return
+         if self.clash["done"]:
+             return
+@@ -355,7 +355,7 @@ class Population:
+             fighters.append(npc)
+             city.npcs.append(npc)
+         self.raid = {"club": club, "fighters": fighters}
+-        game.say(f"THE {CLUBS[club]['group']} ARE IN YOUR STREETS!")
++        game.say(f"{the_group(club)} ARE IN YOUR STREETS!")
+         return True
+ 
+     def _run_raid(self, city):
+diff --git a/story.py b/story.py
+index 2c5bc9d..3783a2c 100644
+--- a/story.py
++++ b/story.py
+@@ -11,7 +11,7 @@ Matchday missions (with "match") can fail: see fail() and game.py
+ import zlib
+ 
+ from characters import get_playable
+-from data.clubs import CLUBS
++from data.clubs import CLUBS, the_group
+ from data.countries import CITIES
+ from data.economy import JOBS
+ from data.missions import MISSIONS, FINAL_MESSAGE, CAPO_NAMES, FRIEND_NAME
+@@ -32,8 +32,8 @@ class Story:
+         rival_id = club["rival"]
+         rival = CLUBS[rival_id]
+         job = JOBS[get_playable(self.save["character"])["job"]]
+-        return {"short": club["short"], "group": club["group"], "rival": rival["short"],
+-                "rival_group": rival["group"], "pub": club["short"] + " PUB",
++        return {"short": club["short"], "group": the_group(self.save["club"]), "rival": rival["short"],
++                "rival_group": the_group(rival_id), "pub": club["short"] + " PUB",
+                 "city": CITIES[self.save["home_city"]]["name"], "rival_city": CITIES[rival["city"]]["name"],
+                 "capo": capo_name(self.save["club"]), "rival_capo": capo_name(rival_id),
+                 "boss": job["boss"], "job_place": job["place"], "friend": FRIEND_NAME}
+diff --git a/data/missions.py b/data/missions.py
+index 64f0013..c3354d7 100644
+--- a/data/missions.py
++++ b/data/missions.py
+@@ -8,8 +8,8 @@ MISSION fields
+     title   : shown in big letters
+     from    : who sends you the mission on your phone
+     text    : what to do. These words are filled in for you:
+-              {short} your club   {group} your ultras group   {pub} your pub
+-              {rival} your rival club   {rival_group} its ultras
++              {short} your club   {group} your ultras group, with "the"   {pub} your pub
++              {rival} your rival club   {rival_group} its ultras, with "the"
+               {city} your home city      {capo} the capo of your group
+               {boss} your boss           {job_place} where you work
+               {friend} your old friend   {rival_capo} the rivals' leader
+@@ -55,7 +55,7 @@ MISSIONS = [
+      "event": "buy_scarf", "count": 1, "target": "fanshop", "reward": (20, 0),
+      "after": ("{friend}", "Looks good on you. The boys are at {pub} tonight. I told them about you.")},
+     {"title": "THE GROUP", "from": "{friend}",
+-     "text": "The {group} meet at {pub}. Go and talk to {capo}, the capo.",
++     "text": "{group} meet at {pub}. Go and talk to {capo}, the capo.",
+      "event": "talk_capo", "count": 1, "target": "pub", "reward": (30, 40),
+      "after": ("{capo}", "Three rules. We stand together. We never run. We never talk to the police. Welcome.")},
+     {"title": "DIRTY MONEY", "from": "{capo}",
+@@ -64,15 +64,15 @@ MISSIONS = [
+      "event": "sell_drugs", "count": 3, "target": "supplier", "reward": (30, 0), "skip_money": 100,
+      "after": ("{capo}", "Good. Keep your head down and your mouth shut.")},
+     {"title": "GEAR UP", "from": "{capo}",
+-     "text": "The {rival_group} don't fight fair. Buy something at the GEAR SHOP. Just in case.",
++     "text": "{rival_group} don't fight fair. Buy something at the GEAR SHOP. Just in case.",
+      "event": "buy_weapon", "count": 1, "target": "gearshop", "reward": (20, 0)},
+     {"title": "MATCHDAY", "from": "{capo}",
+-     "text": "Next {short} match: be in the stadium and lead a chant from our end (C). "
++     "text": "Next {short} match: be in the stadium and lead a chant from our end (E at the drum). "
+              "The dates are on your phone (TAB).",
+      "event": "chant_match", "count": 1, "target": "stadium", "reward": (50, 60), "match": "any",
+      "after": ("{capo}", "Did you hear that? The whole end sang with you. Not bad, new face.")},
+     {"title": "WRONG STREETS", "from": "{capo}",
+-     "text": "The {rival_group} painted over our walls. Go into THEIR streets in {rival_city} "
++     "text": "{rival_group} painted over our walls. Go into THEIR streets in {rival_city} "
+              "and spray 2 tags on their walls. Quick, before they see you.",
+      "event": "tag_rival", "count": 2, "target": "rival", "reward": (40, 0),
+      "after": ("{rival_capo}", "We saw your tags. We know your face now. See you at the match.")},
+@@ -100,7 +100,7 @@ MISSIONS = [
+      "after": ("{capo}", "A new country, the same songs. I'm proud of you. The group is yours too now.")},
+ ]
+ 
+-FINAL_MESSAGE = ("You made it. The whole {group} knows your name now, and {capo} wants you at the "
++FINAL_MESSAGE = ("You made it. All of {group} know your name now, and {capo} wants you at the "
+                  "front. Keep going: every match, every away day, every tifo. Can you become a LEGEND?")
+ 
+ # Why a matchday mission failed (game.py picks one)

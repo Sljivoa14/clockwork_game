@@ -1,0 +1,23 @@
+diff --git a/phone.py b/phone.py
+index 7a261ec..2f9af62 100644
+--- a/phone.py
++++ b/phone.py
+@@ -82,7 +82,7 @@ def _mission(canvas, area, game, time):
+             draw_text(canvas, "DONE: " + progress, area.x + 4, y + 6, GREEN)
+             y += 12
+         rep, cash = mission["reward"]
+-        draw_text(canvas, f"REWARD: {rep} RESPECT  {money(cash)}", area.x + 4, y + 10, MUTED)
++        draw_text(canvas, f"REWARD: {rep} RESPECT" + (f"  {money(cash)}" if cash else ""), area.x + 4, y + 10, MUTED)
+         y += 24
+     else:
+         draw_text(canvas, "NO MORE MISSIONS", area.x + 4, y, GOLD, scale=2)
+@@ -119,7 +119,8 @@ def _matches(canvas, area, game, time):
+                   area.right - 4, y, color, align="right")
+         y += 10
+     y += 6
+-    draw_text(canvas, "LAST RESULTS", area.x + 4, y, GOLD)
++    if league.results:
++        draw_text(canvas, "LAST RESULTS", area.x + 4, y, GOLD)
+     for i, result in enumerate(league.results[:4]):
+         draw_text(canvas, result, area.x + 4 + (i % 2) * (area.width // 2), y + 11 + (i // 2) * 10, CREAM)
+ 

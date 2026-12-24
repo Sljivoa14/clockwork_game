@@ -18,6 +18,7 @@ from pixelfont import draw_text, text_width
 from settings import (
     RENDER_WIDTH, RENDER_HEIGHT, WANTED_MAX, BUST_TIME,
     INK, NIGHT, CREAM, MUTED, GOLD, RED, GREEN, BLUE, ORANGE,
+    BORDER, ACTIVE, PORTRAIT,
 )
 from sprites import load_image, load_character
 
@@ -85,7 +86,7 @@ def draw_panel(surface, rect, color=NIGHT, border=MUTED, alpha=235):
 def draw_button(surface, rect, label, selected, time=0.0):
     rect = pygame.Rect(rect)
     if selected:
-        draw_panel(surface, rect, color=(196, 70, 74), border=GOLD, alpha=255)
+        draw_panel(surface, rect, color=ACTIVE, border=GOLD, alpha=255)
         surface.fill((232, 112, 92), (rect.x + 2, rect.y + 2, rect.w - 4, 2))
         # A little arrow that bounces next to the label
         bounce = int(time * 4) % 2
@@ -93,7 +94,7 @@ def draw_button(surface, rect, label, selected, time=0.0):
         draw_text(surface, ">", rect.centerx - half - 10 + bounce, rect.centery - 3, GOLD)
         draw_text(surface, "<", rect.centerx + half + 6 - bounce, rect.centery - 3, GOLD)
     else:
-        draw_panel(surface, rect, border=(96, 82, 112))
+        draw_panel(surface, rect, border=BORDER)
     draw_text(surface, label, rect.centerx, rect.centery - 3,
               CREAM if selected else MUTED, align="center", shadow=INK)
 
@@ -146,7 +147,7 @@ def draw_hud(surface, game):
 
     # Portrait, health, stamina and heat (top left)
     draw_panel(surface, (4, 4, 100, 26 + (8 if player.heat > 0 else 0)))
-    surface.fill((92, 74, 112), (7, 7, 20, 20))
+    surface.fill(PORTRAIT, (7, 7, 20, 20))
     face = load_character(player.character["id"])[("down", 0)]
     surface.blit(face, (9, 8), (0, 0, 16, 19))
     hp_part = player.hp / player.max_hp
@@ -206,7 +207,7 @@ def _draw_weapons(surface, player):
     for i, weapon in enumerate(player.owned_weapons()):
         x, y = 4 + i * 23, RENDER_HEIGHT - 24
         active = player.weapon == weapon
-        draw_panel(surface, (x, y, 21, 20), border=GOLD if active else (96, 82, 112))
+        draw_panel(surface, (x, y, 21, 20), border=GOLD if active else BORDER)
         image = WEAPONS[weapon]["image"]
         if image is None:
             draw_icon(surface, "fist", x + 8, y + 8, player.skin)
@@ -258,7 +259,7 @@ def draw_minimap(surface, city, center, markers, time, zones=None):
     """
     box = MINIMAP
     size_w, size_h = box.size
-    draw_panel(surface, box.inflate(4, 4), border=(96, 82, 112), alpha=255)
+    draw_panel(surface, box.inflate(4, 4), border=BORDER, alpha=255)
     cx, cy = int(center[0] // 16), int(center[1] // 16)
     left = max(0, min(city.width - size_w, cx - size_w // 2))
     top = max(0, min(city.height - size_h, cy - size_h // 2))
@@ -292,13 +293,18 @@ def draw_arrow(surface, sx, sy, color, time, label=None):
     edge_x = cx + math.cos(angle) * (RENDER_WIDTH / 2 - 16)
     edge_y = cy + math.sin(angle) * (RENDER_HEIGHT / 2 - 34)
     edge_y = max(62, edge_y)            # stay below the stars and the mission name
+    if edge_x > MINIMAP.left - 12:
+        edge_y = min(edge_y, MINIMAP.top - 24)      # stay above the minimap, which is drawn on top
     tip = (edge_x + math.cos(angle) * 7, edge_y + math.sin(angle) * 7)
     left = (edge_x + math.cos(angle + 2.4) * 6, edge_y + math.sin(angle + 2.4) * 6)
     right = (edge_x + math.cos(angle - 2.4) * 6, edge_y + math.sin(angle - 2.4) * 6)
     pygame.draw.polygon(surface, INK, [tip, left, right], 0)
     pygame.draw.polygon(surface, color, [(tip[0], tip[1]), left, right], 0)
     if label:
-        draw_text(surface, label, edge_x, edge_y + 7, color, align="center", shadow=INK)
+        half = text_width(label) // 2 + 3
+        label_x = max(half, min(RENDER_WIDTH - half, edge_x))
+        label_y = edge_y + 7 if edge_y < RENDER_HEIGHT / 2 else edge_y - 14
+        draw_text(surface, label, label_x, label_y, color, align="center", shadow=INK)
 
 
 def draw_objective(surface, title, text, progress):

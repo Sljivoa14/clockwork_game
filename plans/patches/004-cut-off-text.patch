@@ -1,0 +1,41 @@
+diff --git a/menu.py b/menu.py
+index 6eefb92..87e63db 100644
+--- a/menu.py
++++ b/menu.py
+@@ -227,7 +227,7 @@ def _draw_card(canvas, card, char, active, time, has_save):
+ def _draw_stats(canvas, char, save):
+     draw_panel(canvas, (11, 140, RENDER_WIDTH - 22, 80))
+     draw_text(canvas, char["role"], 22, 147, GOLD)
+-    lines = wrap(char["bio"], 136)[:2]
++    lines = wrap(char["bio"], 136)
+     for i, line in enumerate(lines):
+         draw_text(canvas, line, 22, 158 + i * 9, CREAM)
+     y = 158 + len(lines) * 9 + 1
+@@ -663,11 +663,12 @@ def draw_controls(canvas, panel, scroll):
+     Every key of the game (data/controls.py) in a scrolling list inside panel.
+     Returns the scroll position, kept inside the list.
+     """
++    text_x = panel.x + 22 + max(text_width(key) for _, keys in CONTROLS for key, _ in keys)
+     rows = []                                   # (kind, key, text)
+     for group, keys in CONTROLS:
+         rows.append(("group", group, ""))
+         for key, text in keys:
+-            lines = wrap(text, panel.width - 118)
++            lines = wrap(text, panel.right - 8 - text_x)
+             rows.append(("key", key, lines[0]))
+             rows.extend(("more", "", line) for line in lines[1:])
+         rows.append(("gap", "", ""))
+@@ -682,10 +683,10 @@ def draw_controls(canvas, panel, scroll):
+             draw_text(canvas, key, panel.x + 8, y + 2, GOLD)
+             canvas.fill(BORDER, (panel.x + 8, y + 10, panel.width - 16, 1))
+         elif kind == "key":
+-            width = draw_key(canvas, panel.x + 10, y, key)
+-            draw_text(canvas, text, max(panel.x + 112, panel.x + 10 + width + 6), y + 3, CREAM)
++            draw_key(canvas, panel.x + 10, y, key)
++            draw_text(canvas, text, text_x, y + 3, CREAM)
+         elif kind == "more":
+-            draw_text(canvas, text, panel.x + 112, y, CREAM)
++            draw_text(canvas, text, text_x, y + 1, CREAM)
+         y += heights[kind]
+     canvas.set_clip(None)
+     if total > view:                            # a scroll bar

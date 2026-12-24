@@ -20,7 +20,7 @@ from data.clubs import CLUBS
 from data.territory import MAP_PLACES
 from factions import relation
 from menu import QuitGame, draw_help
-from pixelfont import draw_text
+from pixelfont import draw_text, text_width, wrap
 from settings import RENDER_WIDTH, INK, CREAM, MUTED, GOLD, GREEN, RED
 from ui import draw_panel, darken
 from world import tile_center
@@ -124,21 +124,21 @@ def draw_map(canvas, area, game, time, zoom=1.0, center=None, zones=True, select
     view = MapView(city, area, zoom, center)
     canvas.fill(INK, area.inflate(2, 2))
     view.blit(canvas, city.minimap)
+    found = places(game)
     if zones:
         view.blit(canvas, city.zone_picture())
-        if labels:
-            for club, center_tile, _, _ in zone_info(game):
-                sx, sy = view.to_screen(*tile_center(center_tile))
-                name = CLUBS[club]["short"]
-                if area.collidepoint(sx, sy - 14):
-                    draw_text(canvas, name, sx, sy - 14, CLUBS[club]["colors"][0], align="center", shadow=INK)
         # Your tags: little dots in your colors
         for tile, spot in city.tag_spots.items():
             if spot["owner"]:
                 sx, sy = view.to_screen(*tile_center(tile))
                 if area.collidepoint(sx, sy):
                     canvas.fill(CLUBS[spot["owner"]]["colors"][0], (sx, sy, 2, 2))
-    found = places(game)
+        if labels:
+            for club, center_tile, _, _ in zone_info(game):
+                sx, sy = view.to_screen(*tile_center(center_tile))
+                if area.collidepoint(sx, sy):
+                    _draw_zone_name(canvas, area, CLUBS[club]["short"], sx, sy,
+                                    [view.to_screen(p["x"], p["y"]) for p in found])
     canvas.set_clip(area)
     for i, place in enumerate(found):
         sx, sy = view.to_screen(place["x"], place["y"])
@@ -149,6 +149,18 @@ def draw_map(canvas, area, game, time, zoom=1.0, center=None, zones=True, select
         canvas.fill(CREAM, (px - 2, py - 2, 5, 5))
     canvas.set_clip(None)
     return view, found
+
+
+def _draw_zone_name(canvas, area, name, sx, sy, markers):
+    """The club's name on a dark box, above its pub (below it if a place is in the way)."""
+    box = pygame.Rect(0, 0, text_width(name) + 4, 11)
+    for y in (sy - 12, sy + 13):
+        box.center = (sx, y)
+        box.clamp_ip(area)
+        if not any(box.colliderect((mx - 5, my - 5, 11, 11)) for mx, my in markers):
+            break
+    canvas.fill(INK, box)
+    draw_text(canvas, name, box.x + 2, box.y + 2, CREAM)
 
 
 def _draw_marker(canvas, sx, sy, place, selected, time):
@@ -169,22 +181,25 @@ def _draw_marker(canvas, sx, sy, place, selected, time):
 
 def _legend(canvas, game, found):
     """The right column: zones (with how many tags are yours) and the place letters."""
-    panel = pygame.Rect(224, 16, RENDER_WIDTH - 228, 156)
+    panel = pygame.Rect(224, 16, RENDER_WIDTH - 228, 204)
     draw_panel(canvas, panel)
     y = panel.y + 4
     draw_text(canvas, "ZONES", panel.x + 4, y, GOLD)
+    draw_text(canvas, "TAGS", panel.right - 4, y, MUTED, align="right")
     y += 10
-    for club, _, tags, mine in zone_info(game):
+    # A club can have two pubs in its city: one line per club is enough
+    for club, tags, mine in dict.fromkeys((club, tags, mine) for club, _, tags, mine in zone_info(game)):
         main, second = CLUBS[club]["colors"]
         canvas.fill(second, (panel.x + 4, y, 7, 7))
         canvas.fill(main, (panel.x + 5, y + 1, 5, 5))
         rel = "YOURS" if club == game.club else relation(game.club, club).upper()
         color = GREEN if club == game.club else RED if rel == "HOSTILE" else MUTED
-        draw_text(canvas, CLUBS[club]["short"] + " " + rel, panel.x + 14, y, color)
+        draw_text(canvas, CLUBS[club]["short"], panel.x + 14, y, color)
         y += 9
+        draw_text(canvas, rel, panel.x + 14, y, MUTED)
         if tags:
-            draw_text(canvas, f"YOUR TAGS {mine}/{tags}", panel.x + 14, y, MUTED)
-            y += 9
+            draw_text(canvas, f"{mine}/{tags}", panel.right - 4, y, MUTED, align="right")
+        y += 9
     if not game.city.zones:
         draw_text(canvas, "NO GROUPS HERE", panel.x + 4, y, MUTED)
         y += 9
@@ -199,8 +214,7 @@ def _legend(canvas, game, found):
         letter, color, label, _ = PLACE[place["kind"]]
         if y > panel.bottom - 9:
             break
-        canvas.fill(color, (panel.x + 4, y - 1, 7, 7))
-        draw_text(canvas, letter, panel.x + 8, y - 1, INK, align="center")
+        draw_text(canvas, letter, panel.x + 8, y, color, align="center")
         draw_text(canvas, label, panel.x + 14, y, CREAM)
         y += 9
 
@@ -278,19 +292,20 @@ def map_screen(display, game):
         draw_text(canvas, f"ZOOM X{ZOOMS[zoom_level]:.0f}", RENDER_WIDTH - 6, 5, MUTED, align="right")
         _legend(canvas, game, found)
         # The place you picked: what it is
-        info = pygame.Rect(4, 176, RENDER_WIDTH - 8, 44)
+        info = pygame.Rect(4, 176, 216, 44)
         draw_panel(canvas, info)
         if selected is not None and selected < len(found):
             place = found[selected]
             draw_text(canvas, place["label"], info.x + 6, info.y + 5, place["color"])
-            draw_text(canvas, place["info"], info.x + 6, info.y + 16, CREAM)
+            for i, line in enumerate(wrap(place["info"], info.width - 12)[:2]):
+                draw_text(canvas, line, info.x + 6, info.y + 14 + i * 9, CREAM)
             distance = int(((place["x"] - game.player_point()[0]) ** 2 + (place["y"] - game.player_point()[1]) ** 2) ** 0.5 / 16)
-            draw_text(canvas, f"{distance} M AWAY", info.right - 6, info.y + 5, MUTED, align="right")
+            draw_text(canvas, f"{distance} M AWAY", info.right - 6, info.y + 34, MUTED, align="right")
         else:
-            draw_text(canvas, "PICK A PLACE WITH THE ARROWS OR THE MOUSE", info.x + 6, info.y + 5, MUTED)
-            draw_text(canvas, "COLORED SQUARES: THE ZONES OF THE ULTRAS GROUPS", info.x + 6, info.y + 16, CREAM)
+            draw_text(canvas, "PICK A PLACE: ARROWS OR MOUSE", info.x + 6, info.y + 5, MUTED)
+            draw_text(canvas, "COLORED SQUARES: ULTRAS ZONES", info.x + 6, info.y + 16, CREAM)
         if hint:
-            draw_text(canvas, hint, info.x + 6, info.y + 30, GREEN)
+            draw_text(canvas, hint, info.x + 6, info.y + 34, GREEN)
         draw_help(canvas, [("<", ""), (">", "PICK"), ("ENTER", "WAYPOINT"), ("Z", "ZONES"),
                            ("+", "ZOOM"), ("M", "CLOSE")])
         display.show()
@@ -311,4 +326,4 @@ def _set_waypoint(game, place):
         game.waypoint = None
         return "WAYPOINT REMOVED"
     game.waypoint = (place["x"], place["y"], place["label"])
-    return "WAYPOINT SET: " + place["label"]
+    return "WAYPOINT SET"

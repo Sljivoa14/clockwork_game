@@ -1,0 +1,213 @@
+diff --git a/menu.py b/menu.py
+index 15904be..6eefb92 100644
+--- a/menu.py
++++ b/menu.py
+@@ -22,7 +22,8 @@ from savegame import load_save
+ import sound
+ from settings import (
+     RENDER_WIDTH, RENDER_HEIGHT, VERSION, GAME_TITLE, RANKS,
+-    INK, CREAM, MUTED, GOLD, RED, GREEN, BLUE,
++    INK, NIGHT, CREAM, MUTED, GOLD, RED, GREEN, BLUE, ORANGE,
++    BORDER, PICKED, ACTIVE, DISABLED, PORTRAIT,
+ )
+ from sprites import load_character
+ from ui import draw_panel, draw_button, draw_bar, draw_key, darken, draw_flag, draw_scarf_icon, money
+@@ -203,9 +204,9 @@ def character_screen(display, options, skyline):
+ def _draw_card(canvas, card, char, active, time, has_save):
+     if active:
+         card = card.move(0, -3)
+-        draw_panel(canvas, card, color=(110, 58, 92), border=GOLD, alpha=255)
++        draw_panel(canvas, card, color=PICKED, border=GOLD, alpha=255)
+     else:
+-        draw_panel(canvas, card, border=(96, 82, 112))
++        draw_panel(canvas, card, border=BORDER)
+     # A round spotlight, with the chosen one walking and turning around
+     pygame.draw.ellipse(canvas, (150, 92, 110) if active else (54, 42, 70),
+                         (card.x + 13, card.y + 70, 44, 10))
+@@ -244,7 +245,7 @@ def _draw_stats(canvas, char, save):
+     stats = (("HEALTH", char["hp"] / 150, RED),
+              ("SPEED", (char["speed"] - 0.6) / 0.6, GREEN),
+              ("STAMINA", char["stamina"] / 160, BLUE),
+-             ("POWER", char["power"] / 1.5, (226, 140, 60)))
++             ("POWER", char["power"] / 1.5, ORANGE))
+     for i, (name, part, color) in enumerate(stats):
+         y = 150 + i * 16
+         draw_text(canvas, name, 168, y, MUTED)
+@@ -295,8 +296,8 @@ def country_screen(display, skyline):
+         for i, rect in enumerate(rects):
+             country = COUNTRIES[COUNTRY_ORDER[i]]
+             active = i == selected
+-            draw_panel(canvas, rect, color=(110, 58, 92) if active else (36, 28, 50),
+-                       border=GOLD if active else (96, 82, 112), alpha=245)
++            draw_panel(canvas, rect, color=PICKED if active else NIGHT,
++                       border=GOLD if active else BORDER, alpha=245)
+             draw_flag(canvas, rect.x + 6, rect.y + 7, country["flag"])
+             draw_text(canvas, country["name"], rect.x + 32, rect.y + 10, GOLD if active else CREAM)
+         country = COUNTRIES[COUNTRY_ORDER[selected]]
+@@ -315,7 +316,7 @@ def country_screen(display, skyline):
+             draw_text(canvas, CITIES[city]["name"], panel.x + 18, y, CREAM)
+         y += 16
+         draw_text(canvas, "PRICES", panel.x + 10, y, MUTED)
+-        draw_bar(canvas, panel.x + 56, y - 1, 80, 8, (country["price_level"] - 0.7) / 0.6, (226, 140, 60))
++        draw_bar(canvas, panel.x + 56, y - 1, 80, 8, (country["price_level"] - 0.7) / 0.6, ORANGE)
+         draw_text(canvas, f"MONEY: EURO   SAY: {country['greeting']}", panel.x + 10, y + 14, MUTED)
+         draw_help(canvas, [("W", ""), ("S", "CHOOSE"), ("ENTER", "OK"), ("ESC", "BACK")])
+         display.show()
+@@ -342,8 +343,8 @@ def club_screen(display, skyline, country):
+         for i, rect in enumerate(rects):
+             club = CLUBS[clubs[i]]
+             active = i == selected
+-            draw_panel(canvas, rect, color=(110, 58, 92) if active else (36, 28, 50),
+-                       border=GOLD if active else (96, 82, 112), alpha=245)
++            draw_panel(canvas, rect, color=PICKED if active else NIGHT,
++                       border=GOLD if active else BORDER, alpha=245)
+             draw_scarf_icon(canvas, rect.x + 6, rect.y + 7, clubs[i])
+             draw_text(canvas, club["short"], rect.x + 24, rect.y + 6, GOLD if active else CREAM)
+             draw_text(canvas, CITIES[club["city"]]["name"], rect.x + 24, rect.y + 18, MUTED)
+@@ -431,7 +432,7 @@ def message_box(display, title, text, portrait=None, color=GOLD):
+         draw_panel(canvas, box, border=color)
+         x = box.x + 10
+         if portrait:
+-            canvas.fill((92, 74, 112), (box.x + 8, box.y + 8, 20, 20))
++            canvas.fill(PORTRAIT, (box.x + 8, box.y + 8, 20, 20))
+             canvas.blit(load_character(portrait)[("down", 0)], (box.x + 10, box.y + 9), (0, 0, 16, 19))
+             x += 26
+         draw_text(canvas, title, x, box.y + 9, color)
+@@ -487,10 +488,10 @@ def choice_menu(display, title, rows, subtitle=None):
+             rect = pygame.Rect(30, 52 + i * 17, RENDER_WIDTH - 60, 15)
+             active = row_index == selected
+             if active:
+-                draw_panel(canvas, rect, color=(110, 58, 92), border=GOLD, alpha=255)
+-            color = (CREAM if active else (200, 190, 200)) if enabled else (110, 100, 120)
++                draw_panel(canvas, rect, color=PICKED, border=GOLD, alpha=255)
++            color = (CREAM if active else (200, 190, 200)) if enabled else DISABLED
+             draw_text(canvas, label, rect.x + 6, rect.y + 4, color)
+-            draw_text(canvas, right, rect.right - 6, rect.y + 4, GOLD if enabled else (110, 100, 120),
++            draw_text(canvas, right, rect.right - 6, rect.y + 4, GOLD if enabled else DISABLED,
+                       align="right")
+         draw_help(canvas, [("W", ""), ("S", "CHOOSE"), ("ENTER", "OK"), ("ESC", "CLOSE")])
+         display.show()
+@@ -551,8 +552,8 @@ def settings_screen(display, options, skyline=None, backdrop=None):
+         draw_heading(canvas, "SETTINGS")
+         for i, (key, label, _) in enumerate(SETTING_ROWS):
+             active, rect = i == selected, rects[i]
+-            draw_panel(canvas, rect, color=(110, 58, 92) if active else (36, 28, 50),
+-                       border=GOLD if active else (96, 82, 112))
++            draw_panel(canvas, rect, color=PICKED if active else NIGHT,
++                       border=GOLD if active else BORDER)
+             draw_text(canvas, label, rect.x + 10, rect.y + 5, CREAM if active else MUTED)
+             value = options[key]
+             color = GREEN if value is True else MUTED if value is False else GOLD
+@@ -634,8 +635,8 @@ def about_screen(display, skyline):
+         draw_heading(canvas, "ABOUT")
+         for i, tab in enumerate(tabs):
+             active = i == page
+-            draw_panel(canvas, tab, color=(196, 70, 74) if active else (36, 28, 50),
+-                       border=GOLD if active else (96, 82, 112))
++            draw_panel(canvas, tab, color=ACTIVE if active else NIGHT,
++                       border=GOLD if active else BORDER)
+             draw_text(canvas, ABOUT_PAGES[i][0], tab.centerx, tab.y + 5,
+                       CREAM if active else MUTED, align="center")
+         draw_panel(canvas, panel)
+@@ -679,7 +680,7 @@ def draw_controls(canvas, panel, scroll):
+     for kind, key, text in rows:
+         if kind == "group":
+             draw_text(canvas, key, panel.x + 8, y + 2, GOLD)
+-            canvas.fill((96, 82, 112), (panel.x + 8, y + 10, panel.width - 16, 1))
++            canvas.fill(BORDER, (panel.x + 8, y + 10, panel.width - 16, 1))
+         elif kind == "key":
+             width = draw_key(canvas, panel.x + 10, y, key)
+             draw_text(canvas, text, max(panel.x + 112, panel.x + 10 + width + 6), y + 3, CREAM)
+diff --git a/phone.py b/phone.py
+index 947e9cd..7a261ec 100644
+--- a/phone.py
++++ b/phone.py
+@@ -19,7 +19,7 @@ from data.economy import ITEMS, PRODUCTS
+ from data.weapons import WEAPONS
+ from menu import read_input, tick, hovered
+ from pixelfont import draw_text, wrap
+-from settings import RENDER_WIDTH, RENDER_HEIGHT, CREAM, MUTED, GOLD, GREEN, RED
++from settings import RENDER_WIDTH, RENDER_HEIGHT, CREAM, MUTED, GOLD, GREEN, RED, ACTIVE
+ from ui import draw_panel, darken, draw_scarf_icon, money
+ 
+ APPS = ["MAP", "MISSION", "MATCHES", "GROUPS", "BAG"]
+@@ -49,7 +49,7 @@ def phone_screen(display, game, start="MAP"):
+         canvas.fill((34, 30, 46), PHONE)
+         for i, tab in enumerate(tabs):
+             active = i == app
+-            draw_panel(canvas, tab, color=(196, 70, 74) if active else (46, 40, 60),
++            draw_panel(canvas, tab, color=ACTIVE if active else (46, 40, 60),
+                        border=GOLD if active else (90, 80, 110), alpha=255)
+             draw_text(canvas, APPS[i], tab.centerx, tab.y + 4, CREAM if active else MUTED, align="center")
+         area = pygame.Rect(PHONE.x + 8, PHONE.y + 26, PHONE.width - 16, PHONE.height - 34)
+diff --git a/settings.py b/settings.py
+index 56a132b..f200736 100644
+--- a/settings.py
++++ b/settings.py
+@@ -140,4 +140,9 @@ RED = (226, 74, 76)
+ GREEN = (110, 208, 116)
+ BLUE = (92, 168, 226)
+ ORANGE = (240, 140, 64)
++BORDER = (96, 82, 112)        # frame of a panel that is not selected
++PICKED = (110, 58, 92)        # background of the selected row or card
++ACTIVE = (196, 70, 74)        # background of the selected button or tab
++DISABLED = (110, 100, 120)    # text of something you can't pick
++PORTRAIT = (92, 74, 112)      # background behind a face
+ HIT_FLASH = (255, 120, 110)
+diff --git a/ui.py b/ui.py
+index 09414ba..dd7da6f 100644
+--- a/ui.py
++++ b/ui.py
+@@ -18,6 +18,7 @@ from pixelfont import draw_text, text_width
+ from settings import (
+     RENDER_WIDTH, RENDER_HEIGHT, WANTED_MAX, BUST_TIME,
+     INK, NIGHT, CREAM, MUTED, GOLD, RED, GREEN, BLUE, ORANGE,
++    BORDER, ACTIVE, PORTRAIT,
+ )
+ from sprites import load_image, load_character
+ 
+@@ -85,7 +86,7 @@ def draw_panel(surface, rect, color=NIGHT, border=MUTED, alpha=235):
+ def draw_button(surface, rect, label, selected, time=0.0):
+     rect = pygame.Rect(rect)
+     if selected:
+-        draw_panel(surface, rect, color=(196, 70, 74), border=GOLD, alpha=255)
++        draw_panel(surface, rect, color=ACTIVE, border=GOLD, alpha=255)
+         surface.fill((232, 112, 92), (rect.x + 2, rect.y + 2, rect.w - 4, 2))
+         # A little arrow that bounces next to the label
+         bounce = int(time * 4) % 2
+@@ -93,7 +94,7 @@ def draw_button(surface, rect, label, selected, time=0.0):
+         draw_text(surface, ">", rect.centerx - half - 10 + bounce, rect.centery - 3, GOLD)
+         draw_text(surface, "<", rect.centerx + half + 6 - bounce, rect.centery - 3, GOLD)
+     else:
+-        draw_panel(surface, rect, border=(96, 82, 112))
++        draw_panel(surface, rect, border=BORDER)
+     draw_text(surface, label, rect.centerx, rect.centery - 3,
+               CREAM if selected else MUTED, align="center", shadow=INK)
+ 
+@@ -146,7 +147,7 @@ def draw_hud(surface, game):
+ 
+     # Portrait, health, stamina and heat (top left)
+     draw_panel(surface, (4, 4, 100, 26 + (8 if player.heat > 0 else 0)))
+-    surface.fill((92, 74, 112), (7, 7, 20, 20))
++    surface.fill(PORTRAIT, (7, 7, 20, 20))
+     face = load_character(player.character["id"])[("down", 0)]
+     surface.blit(face, (9, 8), (0, 0, 16, 19))
+     hp_part = player.hp / player.max_hp
+@@ -206,7 +207,7 @@ def _draw_weapons(surface, player):
+     for i, weapon in enumerate(player.owned_weapons()):
+         x, y = 4 + i * 23, RENDER_HEIGHT - 24
+         active = player.weapon == weapon
+-        draw_panel(surface, (x, y, 21, 20), border=GOLD if active else (96, 82, 112))
++        draw_panel(surface, (x, y, 21, 20), border=GOLD if active else BORDER)
+         image = WEAPONS[weapon]["image"]
+         if image is None:
+             draw_icon(surface, "fist", x + 8, y + 8, player.skin)
+@@ -258,7 +259,7 @@ def draw_minimap(surface, city, center, markers, time, zones=None):
+     """
+     box = MINIMAP
+     size_w, size_h = box.size
+-    draw_panel(surface, box.inflate(4, 4), border=(96, 82, 112), alpha=255)
++    draw_panel(surface, box.inflate(4, 4), border=BORDER, alpha=255)
+     cx, cy = int(center[0] // 16), int(center[1] // 16)
+     left = max(0, min(city.width - size_w, cx - size_w // 2))
+     top = max(0, min(city.height - size_h, cy - size_h // 2))

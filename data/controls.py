@@ -57,7 +57,7 @@ CONTROLS = [
         ("M / ESC", "CLOSE THE MAP"),
     ]),
     ("POLICE", [
-        ("STARS", "THE POLICE IS AFTER YOU"),
+        ("STARS", "THE POLICE ARE AFTER YOU"),
         ("HIDE", "OUT OF THEIR SIGHT THE STARS FADE ONE BY ONE"),
         ("IN A CAR", "POLICE CARS CHASE YOU. SLOW DOWN AND THEY ARREST YOU"),
     ]),

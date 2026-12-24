@@ -1,0 +1,24 @@
+diff --git a/ui.py b/ui.py
+index dd7da6f..993972f 100644
+--- a/ui.py
++++ b/ui.py
+@@ -293,13 +293,18 @@ def draw_arrow(surface, sx, sy, color, time, label=None):
+     edge_x = cx + math.cos(angle) * (RENDER_WIDTH / 2 - 16)
+     edge_y = cy + math.sin(angle) * (RENDER_HEIGHT / 2 - 34)
+     edge_y = max(62, edge_y)            # stay below the stars and the mission name
++    if edge_x > MINIMAP.left - 12:
++        edge_y = min(edge_y, MINIMAP.top - 24)      # stay above the minimap, which is drawn on top
+     tip = (edge_x + math.cos(angle) * 7, edge_y + math.sin(angle) * 7)
+     left = (edge_x + math.cos(angle + 2.4) * 6, edge_y + math.sin(angle + 2.4) * 6)
+     right = (edge_x + math.cos(angle - 2.4) * 6, edge_y + math.sin(angle - 2.4) * 6)
+     pygame.draw.polygon(surface, INK, [tip, left, right], 0)
+     pygame.draw.polygon(surface, color, [(tip[0], tip[1]), left, right], 0)
+     if label:
+-        draw_text(surface, label, edge_x, edge_y + 7, color, align="center", shadow=INK)
++        half = text_width(label) // 2 + 3
++        label_x = max(half, min(RENDER_WIDTH - half, edge_x))
++        label_y = edge_y + 7 if edge_y < RENDER_HEIGHT / 2 else edge_y - 14
++        draw_text(surface, label, label_x, label_y, color, align="center", shadow=INK)
+ 
+ 
+ def draw_objective(surface, title, text, progress):

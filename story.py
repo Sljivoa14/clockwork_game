@@ -11,7 +11,7 @@ Matchday missions (with "match") can fail: see fail() and game.py
 import zlib
 
 from characters import get_playable
-from data.clubs import CLUBS
+from data.clubs import CLUBS, the_group
 from data.countries import CITIES
 from data.economy import JOBS
 from data.missions import MISSIONS, FINAL_MESSAGE, CAPO_NAMES, FRIEND_NAME
@@ -32,8 +32,8 @@ class Story:
         rival_id = club["rival"]
         rival = CLUBS[rival_id]
         job = JOBS[get_playable(self.save["character"])["job"]]
-        return {"short": club["short"], "group": club["group"], "rival": rival["short"],
-                "rival_group": rival["group"], "pub": club["short"] + " PUB",
+        return {"short": club["short"], "group": the_group(self.save["club"]), "rival": rival["short"],
+                "rival_group": the_group(rival_id), "pub": club["short"] + " PUB",
                 "city": CITIES[self.save["home_city"]]["name"], "rival_city": CITIES[rival["city"]]["name"],
                 "capo": capo_name(self.save["club"]), "rival_capo": capo_name(rival_id),
                 "boss": job["boss"], "job_place": job["place"], "friend": FRIEND_NAME}

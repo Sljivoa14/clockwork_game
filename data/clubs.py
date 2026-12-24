@@ -104,5 +104,10 @@ def all_clubs():
     return [club for country in COUNTRY_ORDER for club in clubs_of_country(country)]
 
 
+def the_group(club_id):
+    """The group's name in a sentence: "the BAD GONES", but not "the THE UNITY"."""
+    return "the " + CLUBS[club_id]["group"].removeprefix("THE ")
+
+
 def is_derby(club_a, club_b):
     return CLUBS[club_a]["rival"] == club_b or CLUBS[club_b]["rival"] == club_a
