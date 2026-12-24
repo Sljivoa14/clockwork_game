@@ -797,9 +797,10 @@ class Game:
     def drive(self, dt):
         player, car = self.player, self.player.in_car
         keys = pygame.key.get_pressed()
-        throttle = (keys[pygame.K_UP] or keys[pygame.K_w]) - (keys[pygame.K_DOWN] or keys[pygame.K_s])
-        steer = (keys[pygame.K_RIGHT] or keys[pygame.K_d]) - (keys[pygame.K_LEFT] or keys[pygame.K_a])
+        want_x = (keys[pygame.K_RIGHT] or keys[pygame.K_d]) - (keys[pygame.K_LEFT] or keys[pygame.K_a])
+        want_y = (keys[pygame.K_DOWN] or keys[pygame.K_s]) - (keys[pygame.K_UP] or keys[pygame.K_w])
         handbrake = keys[pygame.K_SPACE]
+        throttle, steer = car.steer_toward(want_x, want_y, handbrake)
         crash = car.drive(dt, self.scene, throttle, steer, handbrake, assist=True)
         if crash > 90:
             self.effects.add_shake(min(5, crash / 50))

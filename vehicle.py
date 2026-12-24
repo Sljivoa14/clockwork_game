@@ -8,11 +8,16 @@ A car is a rectangle that can turn. Its "angle" says where the front points:
 split in two parts:
 
     forward speed : along the car. The engine and the brakes change this.
-    sideways speed: across the car. The tyres' grip eats this up quickly.
-                    Less grip (or the handbrake) = the car slides. Drifting!
+    sideways speed: across the car. The tyres' grip eats this up, but only
+                    so much per second. Too fast through a corner, or the
+                    handbrake = the car slides. Drifting!
 
 Steering only works while the car moves, and works the other way round
-when you drive backwards, just like a real car.
+when you drive backwards, just like a real car. Slow cars turn in a small
+circle, fast cars need a wide one (the tyres can't hold more).
+
+You drive by pointing: steer_toward() turns "the player holds LEFT" into
+gas, brakes and steering.
 
 The cars driven by the computer are steered by traffic.py.
 """
@@ -25,29 +30,34 @@ from settings import INK
 from sprites import load_image
 
 # Speeds in pixels per second (you walk 90 and sprint about 145, so even a
-# van is clearly faster than running). "turn" is how fast it steers
-# (radians per second).
+# van is clearly faster than running). "turn" is how fast it can steer
+# (radians per second), "grip" how well the tyres hold in a corner.
 CAR_TYPES = {
     "hatch":  {"name": "HATCHBACK",  "length": 22, "width": 12, "top": 240, "accel": 165,
-               "grip": 9.5, "turn": 3.0, "hp": 100, "colors": 4},
+               "grip": 9.5, "turn": 4.6, "hp": 100, "colors": 4},
     "taxi":   {"name": "TAXI",       "length": 24, "width": 12, "top": 255, "accel": 175,
-               "grip": 9.5, "turn": 2.8, "hp": 120, "colors": 1},
+               "grip": 9.5, "turn": 4.4, "hp": 120, "colors": 1},
     "sports": {"name": "SPORTS CAR", "length": 24, "width": 12, "top": 340, "accel": 260,
-               "grip": 8.0, "turn": 3.1, "hp": 90, "colors": 3},
+               "grip": 9.0, "turn": 5.2, "hp": 90, "colors": 3},
     "van":    {"name": "VAN",        "length": 28, "width": 14, "top": 205, "accel": 120,
-               "grip": 11.0, "turn": 2.3, "hp": 180, "colors": 3},
+               "grip": 8.5, "turn": 3.9, "hp": 180, "colors": 3},
     "pickup": {"name": "PICKUP",     "length": 26, "width": 13, "top": 260, "accel": 185,
-               "grip": 9.0, "turn": 2.6, "hp": 150, "colors": 3},
+               "grip": 9.0, "turn": 4.3, "hp": 150, "colors": 3},
     "police": {"name": "POLICE CAR", "length": 24, "width": 12, "top": 300, "accel": 230,
-               "grip": 9.5, "turn": 3.0, "hp": 150, "colors": 1},
+               "grip": 9.5, "turn": 4.4, "hp": 150, "colors": 1},
 }
 CIVIL_TYPES = ["hatch", "taxi", "sports", "van", "pickup"]
 TRAFFIC_WEIGHTS = [5, 3, 1, 2, 2]
 
-BRAKE = 380            # how hard the brakes stop the car
+BRAKE = 460            # how hard the brakes stop the car
 AIR_DRAG = 0.1         # slows a car a little even with the gas pressed
 COAST_DRAG = 1.1       # slows a car with no gas (rolling to a stop)
 STRAIGHTEN = 3.0       # how fast a car you don't steer lines up with the road
+TYRE_FORCE = 85        # x grip: sideways speed the tyres can stop per second
+SLIDE_FORCE = 0.3      # part of that force that is left with the handbrake on
+CORNER = 30            # pixels: how wide you take a sharp corner
+CORNER_BRAKE = 2.2     # x BRAKE: slowing down for a sharp corner goes quicker than stopping
+BACKWARD = 2.6         # radians: point this far away from the front = brake, then reverse
 ROTATIONS = 64         # pictures for one full turn
 BURN_TIME = 4.0        # seconds a wrecked car burns before it explodes
 
@@ -86,6 +96,7 @@ class Vehicle:
         self.temporary = False          # True = disappears when you are far away
         self.passengers = []            # your friends riding with you
         self.braking = False
+        self.backing = False            # the player points behind the car: brake and reverse
         self.wrecked = False
         self.burn_timer = 0.0
         self.exploded = False
@@ -153,9 +164,44 @@ class Vehicle:
 
     # ── Driving ───────────────────────────────────────────────────────────────
 
+    def turn_rate(self, along):
+        """The fastest this car can turn (radians per second) at a forward speed."""
+        v = abs(along)
+        circle = v / (self.length * 0.7)                                 # slow: the wheels only turn so far
+        tyres = self.spec["grip"] * TYRE_FORCE * 1.1 / max(v, 1)         # fast: the tyres only hold so much
+        return min(circle, self.spec["turn"], tyres)
+
+    def steer_toward(self, want_x, want_y, handbrake=False):
+        """
+        The player points where to go (-1, 0 or 1 for each direction). Returns
+        (throttle, steer) for drive():
+            where the front points : gas
+            to the side            : turn that way, braking first if it's too fast
+            behind the car         : brake, then drive backwards
+        """
+        if not (want_x or want_y):
+            self.backing = False
+            return 0.0, 0.0
+        off = (math.atan2(want_y, want_x) - self.angle + math.pi) % math.tau - math.pi
+        # Once driving backwards you stay in reverse until you point clearly forward again
+        self.backing = abs(off) > (2.0 if self.backing else BACKWARD)
+        along = self.forward_speed()
+        rate = max(0.1, self.turn_rate(along))
+        if self.backing:
+            back = (off + math.tau) % math.tau - math.pi                 # how far the tail is off
+            return -1.0, max(-1.0, min(1.0, -5 * back / rate)) if along < 0 else 0.0
+        steer = max(-1.0, min(1.0, 5 * off / rate)) * (-1 if along < 0 else 1)
+        if handbrake:
+            return 1.0, steer
+        corner = min(self.spec["turn"] * CORNER, math.sqrt(self.spec["grip"] * TYRE_FORCE * CORNER))
+        sharp = max(0.0, min(1.0, (abs(off) - 0.35) / 0.8))
+        limit = self.spec["top"] + (corner - self.spec["top"]) * sharp
+        return (1.0 if along < limit else -CORNER_BRAKE if along > limit + 15 else 0.0), steer
+
     def drive(self, dt, world, throttle=0.0, steer=0.0, handbrake=False, assist=False):
         """
-        Move the car for one frame. throttle: 1 = gas, -1 = brake/reverse.
+        Move the car for one frame. throttle: 1 = gas, -1 = brake/reverse
+        (below -1 = brake harder).
         assist: help a human driver: when you don't steer, the car gently
         lines up with the street (the city's streets all run straight).
         Returns how hard it crashed into something (0 if it didn't).
@@ -178,22 +224,20 @@ class Vehicle:
                 along += spec["accel"] * throttle * dt * max(0.0, 1 - (along / spec["top"]) ** 2)
         elif throttle < 0:
             if along > 5:
-                along = max(0, along - BRAKE * dt)
+                along = max(0, along - BRAKE * max(1.0, -throttle) * dt)
                 self.braking = True
             else:
-                along = max(-spec["top"] * 0.35, along - spec["accel"] * 0.6 * dt)
+                along = max(-spec["top"] * 0.45, along - spec["accel"] * 0.6 * dt)
         along -= along * (AIR_DRAG if throttle else COAST_DRAG) * dt
-        grip = spec["grip"]
+        force = spec["grip"] * TYRE_FORCE
         if handbrake:
-            along -= math.copysign(min(abs(along), 150 * dt), along)
-            grip = 1.8
+            along -= math.copysign(min(abs(along), 110 * dt), along)
+            force *= SLIDE_FORCE
             self.braking = True
-        side *= math.exp(-grip * dt)
+        # The tyres stop a small slide at once, a big one only as fast as they can hold
+        side -= math.copysign(min(abs(side) * min(1.0, 20 * dt), force * dt), side)
 
-        # Steering works better when moving, a bit worse at top speed
-        moving = max(-1.0, min(1.0, along / 60))
-        fast = min(1.0, abs(along) / spec["top"])
-        wanted_spin = steer * spec["turn"] * moving * (1 - 0.3 * fast) * (1.4 if handbrake else 1)
+        wanted_spin = steer * self.turn_rate(along) * (1.4 if handbrake else 1) * (-1 if along < 0 else 1)
         if assist and not steer and not handbrake and abs(along) > 40:
             # Not steering: turn softly toward the closest straight direction
             quarter = math.pi / 2
@@ -223,12 +267,18 @@ class Vehicle:
             nx, ny = self.x + self.vx * dt / steps, self.y + self.vy * dt / steps
             if not self.hits_world(world, nx, ny, new_angle):
                 self.x, self.y, self.angle = nx, ny, new_angle
+            elif not self.hits_world(world, nx, ny, self.angle):
+                # Only the turn is blocked: the tail swings into a wall. Slide a bit away from it
+                self.x, self.y = nx, ny
+                self._turn_free(world, new_angle)
             elif not self.hits_world(world, nx, self.y, self.angle):
                 self.x = nx
-                self.vy *= -0.25
+                self.vy *= -0.15
+                self._scrape(world, 0.0, dt / steps)
             elif not self.hits_world(world, self.x, ny, self.angle):
                 self.y = ny
-                self.vx *= -0.25
+                self.vx *= -0.15
+                self._scrape(world, math.pi / 2, dt / steps)
             else:
                 self.vx *= -0.3
                 self.vy *= -0.3
@@ -238,6 +288,24 @@ class Vehicle:
         if crash > 70:
             self.take_damage((crash - 60) * 0.25)
         return crash
+
+    def _turn_free(self, world, angle):
+        """Turn to this angle, moving a pixel or two away from a wall if that's needed."""
+        for ox, oy in ((0, 0), (1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5)):
+            if not self.hits_world(world, self.x + ox, self.y + oy, angle):
+                self.x, self.y, self.angle = self.x + ox, self.y + oy, angle
+                return
+
+    def _scrape(self, world, wall, dt):
+        """Sliding along a wall (0 = it runs left-right) turns the car along it."""
+        off = (self.angle - wall + math.pi / 2) % math.pi - math.pi / 2
+        if abs(off) > 1.45:                 # straight into it: that's a crash
+            return
+        speed = math.copysign(self.speed(), self.forward_speed())
+        self._turn_free(world, self.angle - math.copysign(min(abs(off), 6 * dt), off))
+        if abs(off) < 1.1:
+            fx, fy = self.forward()
+            self.vx, self.vy = fx * speed, fy * speed
 
     def take_damage(self, amount):
         if self.wrecked:
